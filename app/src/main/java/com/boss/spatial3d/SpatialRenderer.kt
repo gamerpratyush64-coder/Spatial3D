@@ -22,7 +22,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
     @Volatile var needsReload = true
 
     private var program = 0
-    private val textures = IntArray(2)
+    private val textures = IntArray(3)
     private var screenRatio = 1f
     private var imageRatio = 1f
 
@@ -51,8 +51,9 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
 
     private val fragmentShaderCode = """
         precision mediump float;
+        uniform sampler2D uBg;
         uniform sampler2D uPhoto;
-        uniform sampler2D uDepth;
+        uniform sampler2D uMask;
         uniform vec2 uOffset;
         uniform float uIntensity;
         uniform float uZoom;
@@ -60,22 +61,29 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
 
         void main() {
             vec2 uv = (vTexCoord - 0.5) / uZoom + 0.5;
-            vec2 currentUV = uv;
 
-            for (int i = 0; i < 4; i++) {
-                float d = texture2D(uDepth, clamp(currentUV, 0.002, 0.998)).r;
-                float shift = (d - 0.35) * uIntensity;
-                currentUV = uv - uOffset * shift;
-            }
+            // Separate background and foreground motion with zero edge warping
+            vec2 bgUV = clamp(uv + uOffset * (uIntensity * 0.45), 0.002, 0.998);
+            vec2 fgUV = clamp(uv - uOffset * (uIntensity * 1.15), 0.002, 0.998);
+            vec2 shadowUV = clamp(fgUV + uOffset * (uIntensity * 0.30), 0.002, 0.998);
 
-            gl_FragColor = texture2D(uPhoto, clamp(currentUV, 0.002, 0.998));
+            vec3 bgColor = texture2D(uBg, bgUV).rgb;
+            vec3 fgColor = texture2D(uPhoto, fgUV).rgb;
+            float fgAlpha = texture2D(uMask, fgUV).r;
+            float shadowMask = texture2D(uMask, shadowUV).r;
+
+            // Soft drop shadow beneath the floating subject
+            vec3 shadedBg = mix(bgColor, bgColor * 0.82, shadowMask * (1.0 - fgAlpha) * 0.55);
+            vec3 finalColor = mix(shadedBg, fgColor, fgAlpha);
+
+            gl_FragColor = vec4(finalColor, 1.0);
         }
     """.trimIndent()
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES20.glClearColor(0f, 0f, 0f, 1f)
         program = createProgram(vertexShaderCode, fragmentShaderCode)
-        GLES20.glGenTextures(2, textures, 0)
+        GLES20.glGenTextures(3, textures, 0)
         needsReload = true
     }
 
@@ -114,11 +122,15 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
 
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures[0])
-        GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uPhoto"), 0)
+        GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uBg"), 0)
 
         GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures[1])
-        GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uDepth"), 1)
+        GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uPhoto"), 1)
+
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures[2])
+        GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "uMask"), 2)
 
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
     }
@@ -126,15 +138,20 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
     private fun loadTextures() {
         val photoFile = File(context.filesDir, "photo.png")
         val depthFile = File(context.filesDir, "depth.png")
+        val bgFile = File(context.filesDir, "bg.png")
         if (!photoFile.exists() || !depthFile.exists()) return
 
         val photoBmp = BitmapFactory.decodeFile(photoFile.absolutePath) ?: return
         val depthBmp = BitmapFactory.decodeFile(depthFile.absolutePath) ?: return
+        val bgBmp = if (bgFile.exists()) BitmapFactory.decodeFile(bgFile.absolutePath) else null
+
         imageRatio = photoBmp.width.toFloat() / photoBmp.height.toFloat()
 
-        uploadTexture(textures[0], photoBmp)
-        uploadTexture(textures[1], depthBmp)
+        uploadTexture(textures[0], bgBmp ?: photoBmp)
+        uploadTexture(textures[1], photoBmp)
+        uploadTexture(textures[2], depthBmp)
 
+        bgBmp?.recycle()
         photoBmp.recycle()
         depthBmp.recycle()
     }
