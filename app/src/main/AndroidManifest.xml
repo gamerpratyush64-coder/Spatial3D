@@ -18,7 +18,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-
+        <activity
+            android:name=".ClockStudioActivity"
+            android:exported="false" />
+        
         <service
             android:name=".SpatialWallpaperService"
             android:exported="true"
