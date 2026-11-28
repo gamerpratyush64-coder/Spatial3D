@@ -1,0 +1,25 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Back depth layer -->
+    <path
+        android:fillColor="#334155"
+        android:pathData="M30,36 L68,26 Q73,25 74,30 L80,68 Q81,73 76,74 L38,84 Q33,85 32,80 L26,42 Q25,37 30,36 Z" />
+    <!-- Middle crimson parallax layer -->
+    <path
+        android:fillColor="#FF3B5C"
+        android:pathData="M34,32 L72,32 Q77,32 77,37 L77,73 Q77,78 72,78 L34,78 Q29,78 29,73 L29,37 Q29,32 34,32 Z" />
+    <!-- Front crisp floating foreground layer -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M38,26 L74,26 Q79,26 79,31 L79,65 Q79,70 74,70 L38,70 Q33,70 33,65 L33,31 Q33,26 38,26 Z" />
+    <!-- Minimalist foreground subject silhouette -->
+    <path
+        android:fillColor="#0D1017"
+        android:pathData="M41,59 L51,44 L59,54 L64,48 L72,59 Z" />
+    <path
+        android:fillColor="#FF3B5C"
+        android:pathData="M62,35 A4.5,4.5 0 1,1 61.99,35 Z" />
+</vector>
