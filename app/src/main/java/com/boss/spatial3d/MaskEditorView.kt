@@ -4,7 +4,9 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
@@ -19,22 +21,29 @@ class MaskEditorView @JvmOverloads constructor(
     attrs: AttributeSet? = null
 ) : View(context, attrs) {
 
+    enum class ToolMode { BRUSH, LASSO }
+    enum class EditAction { ADD, ERASE, ISOLATE }
+
     private var photoBitmap: Bitmap? = null
     private var editMask: Bitmap? = null
     private var maskCanvas: Canvas? = null
     private val drawRect = RectF()
+    private val undoStack = mutableListOf<Bitmap>()
+    private val maxUndo = 8
 
     var editMode: Boolean = false
         set(value) {
             field = value
+            if (!value) clearActiveLasso()
             invalidate()
         }
 
-    var addMode: Boolean = true
+    var toolMode: ToolMode = ToolMode.LASSO
+    var editAction: EditAction = EditAction.ADD
 
-    private val overlayColor = Color.argb(135, 0, 230, 118)
+    private val overlayColor = Color.argb(140, 0, 230, 118)
 
-    private val addPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val brushAddPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = overlayColor
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -42,7 +51,7 @@ class MaskEditorView @JvmOverloads constructor(
         xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC)
     }
 
-    private val erasePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val brushErasePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.TRANSPARENT
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -50,10 +59,50 @@ class MaskEditorView @JvmOverloads constructor(
         xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
     }
 
+    private val lassoAddPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = overlayColor
+        style = Paint.Style.FILL
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC)
+    }
+
+    private val lassoErasePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.TRANSPARENT
+        style = Paint.Style.FILL
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+    }
+
+    private val lassoSolidPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.FILL
+    }
+
+    private val dstInPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+    }
+
+    private val lassoOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#FF4D6D")
+        style = Paint.Style.STROKE
+        strokeWidth = 6f
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        pathEffect = DashPathEffect(floatArrayOf(18f, 12f), 0f)
+    }
+
+    private val lassoPreviewFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(55, 255, 77, 109)
+        style = Paint.Style.FILL
+    }
+
+    private val screenLassoPath = Path()
+    private val maskLassoPath = Path()
+    private var isDrawingLasso = false
     private var lastX = 0f
     private var lastY = 0f
 
     fun setImageAndMask(photo: Bitmap?, mask: Bitmap?) {
+        clearUndoStack()
+        clearActiveLasso()
         photoBitmap = photo
         editMask?.recycle()
         editMask = null
@@ -72,7 +121,7 @@ class MaskEditorView @JvmOverloads constructor(
             if (scaled !== mask) scaled.recycle()
 
             for (i in 0 until n) {
-                dst[i] = if (Color.red(src[i]) > 110) overlayColor else Color.TRANSPARENT
+                dst[i] = if (Color.red(src[i]) > 105) overlayColor else Color.TRANSPARENT
             }
 
             val overlay = Bitmap.createBitmap(mw, mh, Bitmap.Config.ARGB_8888)
@@ -83,6 +132,35 @@ class MaskEditorView @JvmOverloads constructor(
 
         updateDrawRect()
         invalidate()
+    }
+
+    fun undo(): Boolean {
+        if (undoStack.isEmpty()) return false
+        val previous = undoStack.removeAt(undoStack.size - 1)
+        editMask?.recycle()
+        editMask = previous
+        maskCanvas = Canvas(previous)
+        invalidate()
+        return true
+    }
+
+    private fun pushUndoSnapshot() {
+        val current = editMask ?: return
+        if (undoStack.size >= maxUndo) {
+            undoStack.removeAt(0).recycle()
+        }
+        undoStack.add(current.copy(Bitmap.Config.ARGB_8888, true))
+    }
+
+    private fun clearUndoStack() {
+        undoStack.forEach { it.recycle() }
+        undoStack.clear()
+    }
+
+    private fun clearActiveLasso() {
+        screenLassoPath.reset()
+        maskLassoPath.reset()
+        isDrawingLasso = false
     }
 
     fun exportMaskBitmap(): Bitmap? {
@@ -146,6 +224,10 @@ class MaskEditorView @JvmOverloads constructor(
         canvas.drawBitmap(photo, null, drawRect, null)
         if (editMode) {
             editMask?.let { canvas.drawBitmap(it, null, drawRect, null) }
+            if (isDrawingLasso) {
+                canvas.drawPath(screenLassoPath, lassoPreviewFillPaint)
+                canvas.drawPath(screenLassoPath, lassoOutlinePaint)
+            }
         }
     }
 
@@ -155,14 +237,74 @@ class MaskEditorView @JvmOverloads constructor(
         val c = maskCanvas ?: return false
         if (drawRect.isEmpty) return false
 
-        val mx = ((event.x - drawRect.left) / drawRect.width()) * mask.width
-        val my = ((event.y - drawRect.top) / drawRect.height()) * mask.height
-        val brushSize = max(14f, mask.width * 0.065f)
-        val paint = (if (addMode) addPaint else erasePaint).apply { strokeWidth = brushSize }
+        val sx = event.x.coerceIn(drawRect.left, drawRect.right)
+        val sy = event.y.coerceIn(drawRect.top, drawRect.bottom)
+        val mx = ((sx - drawRect.left) / drawRect.width()) * mask.width
+        val my = ((sy - drawRect.top) / drawRect.height()) * mask.height
+
+        if (toolMode == ToolMode.LASSO) {
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    screenLassoPath.reset()
+                    maskLassoPath.reset()
+                    screenLassoPath.moveTo(sx, sy)
+                    maskLassoPath.moveTo(mx, my)
+                    isDrawingLasso = true
+                    updateLassoColors()
+                    invalidate()
+                    return true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (isDrawingLasso) {
+                        screenLassoPath.lineTo(sx, sy)
+                        maskLassoPath.lineTo(mx, my)
+                        invalidate()
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    if (isDrawingLasso) {
+                        maskLassoPath.close()
+                        val bounds = RectF()
+                        maskLassoPath.computeBounds(bounds, true)
+                        if (bounds.width() > 8f && bounds.height() > 8f) {
+                            pushUndoSnapshot()
+                            when (editAction) {
+                                EditAction.ADD -> c.drawPath(maskLassoPath, lassoAddPaint)
+                                EditAction.ERASE -> c.drawPath(maskLassoPath, lassoErasePaint)
+                                EditAction.ISOLATE -> {
+                                    val shapeBmp = Bitmap.createBitmap(
+                                        mask.width,
+                                        mask.height,
+                                        Bitmap.Config.ARGB_8888
+                                    )
+                                    Canvas(shapeBmp).drawPath(maskLassoPath, lassoSolidPaint)
+                                    c.drawBitmap(shapeBmp, 0f, 0f, dstInPaint)
+                                    shapeBmp.recycle()
+                                }
+                            }
+                        }
+                    }
+                    clearActiveLasso()
+                    invalidate()
+                    return true
+                }
+            }
+            return true
+        }
+
+        // Brush mode
+        val brushSize = max(12f, mask.width * 0.055f)
+        val paint = (if (editAction == EditAction.ERASE) brushErasePaint else brushAddPaint).apply {
+            strokeWidth = brushSize
+        }
 
         when (event.action) {
             MotionEvent.ACTION_DOWN -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
+                pushUndoSnapshot()
                 lastX = mx
                 lastY = my
                 c.drawPoint(mx, my, paint)
@@ -182,5 +324,22 @@ class MaskEditorView @JvmOverloads constructor(
             }
         }
         return super.onTouchEvent(event)
+    }
+
+    private fun updateLassoColors() {
+        when (editAction) {
+            EditAction.ADD -> {
+                lassoOutlinePaint.color = Color.parseColor("#00E676")
+                lassoPreviewFillPaint.color = Color.argb(50, 0, 230, 118)
+            }
+            EditAction.ERASE -> {
+                lassoOutlinePaint.color = Color.parseColor("#FF4D6D")
+                lassoPreviewFillPaint.color = Color.argb(50, 255, 77, 109)
+            }
+            EditAction.ISOLATE -> {
+                lassoOutlinePaint.color = Color.parseColor("#38BDF8")
+                lassoPreviewFillPaint.color = Color.argb(50, 56, 189, 248)
+            }
+        }
     }
 }
