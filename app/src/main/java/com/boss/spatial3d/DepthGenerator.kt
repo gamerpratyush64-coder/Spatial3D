@@ -22,7 +22,8 @@ object DepthGenerator {
 
     suspend fun processAndSave(context: Context, uri: Uri): Pair<Bitmap, Bitmap> =
         withContext(Dispatchers.IO) {
-            val rawBitmap = loadScaledBitmap(context, uri, maxDim = 1600)
+            // Keep native resolution up to 2800px (no more downscaling on 1080x2340+ screens)
+            val rawBitmap = loadScaledBitmap(context, uri, maxDim = 2800)
             val maskBitmap = generateCrispMask(rawBitmap)
             val bgBitmap = createInpaintedBackground(rawBitmap, maskBitmap)
 
@@ -40,53 +41,113 @@ object DepthGenerator {
             BitmapFactory.decodeStream(it, null, options)
         }
         var sampleSize = 1
-        while (options.outWidth / sampleSize > maxDim || options.outHeight / sampleSize > maxDim) {
+        while ((options.outWidth / (sampleSize * 2)) >= maxDim ||
+            (options.outHeight / (sampleSize * 2)) >= maxDim
+        ) {
             sampleSize *= 2
         }
-        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        val decodeOpts = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+            inScaled = false
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
         val bmp = context.contentResolver.openInputStream(uri)?.use {
             BitmapFactory.decodeStream(it, null, decodeOpts)
         } ?: throw IllegalStateException("Could not decode image")
 
         val scale = min(1f, maxDim.toFloat() / max(bmp.width, bmp.height))
         return if (scale < 1f) {
-            Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true)
-        } else bmp
+            val scaled = Bitmap.createScaledBitmap(
+                bmp,
+                (bmp.width * scale).toInt(),
+                (bmp.height * scale).toInt(),
+                true
+            )
+            bmp.recycle()
+            scaled
+        } else {
+            bmp
+        }
     }
 
-    private suspend fun generateCrispMask(bitmap: Bitmap): Bitmap =
+    private suspend fun generateCrispMask(rawBitmap: Bitmap): Bitmap =
         suspendCancellableCoroutine { cont ->
+            val fullW = rawBitmap.width
+            val fullH = rawBitmap.height
+
+            // Run ML Kit on a fast 1024px working copy, then upscale the clean mask to full res
+            val mlScale = min(1f, 1024f / max(fullW, fullH))
+            val mlBitmap = if (mlScale < 1f) {
+                Bitmap.createScaledBitmap(
+                    rawBitmap,
+                    max(1, (fullW * mlScale).toInt()),
+                    max(1, (fullH * mlScale).toInt()),
+                    true
+                )
+            } else {
+                rawBitmap
+            }
+
             val options = SubjectSegmenterOptions.Builder()
                 .enableForegroundConfidenceMask()
                 .build()
             val segmenter = SubjectSegmentation.getClient(options)
-            val image = InputImage.fromBitmap(bitmap, 0)
+            val image = InputImage.fromBitmap(mlBitmap, 0)
 
             segmenter.process(image)
                 .addOnSuccessListener { result ->
                     val mask = result.foregroundConfidenceMask
-                    val w = bitmap.width
-                    val h = bitmap.height
+                    val w = mlBitmap.width
+                    val h = mlBitmap.height
                     val n = w * h
                     val rawConf = FloatArray(n)
-                    val isFg = BooleanArray(n)
+                    var isFg = BooleanArray(n)
+
+                    val queue = IntArray(n)
+                    var head = 0
+                    var tail = 0
 
                     if (mask != null) {
                         mask.rewind()
                         for (i in 0 until n) {
                             val c = mask.get()
                             rawConf[i] = c
-                            isFg[i] = c >= 0.45f
+                            if (c >= 0.45f) {
+                                isFg[i] = true
+                                queue[tail++] = i
+                            }
                         }
                     }
 
-                    // Flood-fill background from image edges to seal enclosed holes (windows, glass)
-                    val visited = BooleanArray(n)
-                    val queue = IntArray(n)
-                    var head = 0
-                    var tail = 0
+                    // Hysteresis grow: keep thin connected details (spoilers, mirrors, struts) down to 0.10 confidence
+                    while (head < tail) {
+                        val cur = queue[head++]
+                        val cx = cur % w
+                        val cy = cur / w
 
-                    fun enqueue(idx: Int) {
+                        fun tryGrow(nb: Int) {
+                            if (!isFg[nb] && rawConf[nb] >= 0.10f) {
+                                isFg[nb] = true
+                                queue[tail++] = nb
+                            }
+                        }
+
+                        if (cx > 0) tryGrow(cur - 1)
+                        if (cx + 1 < w) tryGrow(cur + 1)
+                        if (cy > 0) tryGrow(cur - w)
+                        if (cy + 1 < h) tryGrow(cur + w)
+                    }
+
+                    // Morphological closing (dilate 3, erode 2): bridges thin spoiler gaps with +1px safety edge
+                    isFg = dilate(isFg, w, h, passes = 3)
+                    isFg = erode(isFg, w, h, passes = 2)
+
+                    // Flood-fill background from edges to seal enclosed holes (windows, glass)
+                    val visited = BooleanArray(n)
+                    head = 0
+                    tail = 0
+
+                    fun enqueueBg(idx: Int) {
                         if (!isFg[idx] && !visited[idx]) {
                             visited[idx] = true
                             queue[tail++] = idx
@@ -94,54 +155,84 @@ object DepthGenerator {
                     }
 
                     for (x in 0 until w) {
-                        enqueue(x)
-                        enqueue((h - 1) * w + x)
+                        enqueueBg(x)
+                        enqueueBg((h - 1) * w + x)
                     }
                     for (y in 0 until h) {
-                        enqueue(y * w)
-                        enqueue(y * w + (w - 1))
+                        enqueueBg(y * w)
+                        enqueueBg(y * w + (w - 1))
                     }
 
                     while (head < tail) {
                         val cur = queue[head++]
                         val cx = cur % w
                         val cy = cur / w
-                        if (cx > 0) enqueue(cur - 1)
-                        if (cx + 1 < w) enqueue(cur + 1)
-                        if (cy > 0) enqueue(cur - w)
-                        if (cy + 1 < h) enqueue(cur + w)
+                        if (cx > 0) enqueueBg(cur - 1)
+                        if (cx + 1 < w) enqueueBg(cur + 1)
+                        if (cy > 0) enqueueBg(cur - w)
+                        if (cy + 1 < h) enqueueBg(cur + w)
                     }
 
                     val pixels = IntArray(n)
                     for (i in 0 until n) {
-                        val alpha = if (!visited[i]) {
-                            if (rawConf[i] < 0.45f) 1f
-                            else ((rawConf[i] - 0.35f) / 0.35f).coerceIn(0f, 1f)
-                        } else {
-                            ((rawConf[i] - 0.35f) / 0.35f).coerceIn(0f, 1f)
-                        }
-                        val v = (alpha * 255f).toInt()
+                        val v = if (!visited[i]) 255 else 0
                         pixels[i] = Color.rgb(v, v, v)
                     }
 
-                    val fullMask = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                    fullMask.setPixels(pixels, 0, w, 0, 0, w, h)
+                    val smallMask = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                    smallMask.setPixels(pixels, 0, w, 0, 0, w, h)
 
-                    // Subtle 1-2px edge anti-aliasing (no wide blur)
-                    val half = Bitmap.createScaledBitmap(fullMask, max(1, w / 2), max(1, h / 2), true)
-                    val crispMask = Bitmap.createScaledBitmap(half, w, h, true)
-                    fullMask.recycle()
-                    half.recycle()
+                    // Smoothly upscale mask to full native resolution (gives crisp ~2px anti-aliased edge)
+                    val fullMask = Bitmap.createScaledBitmap(smallMask, fullW, fullH, true)
+
+                    smallMask.recycle()
+                    if (mlBitmap !== rawBitmap) mlBitmap.recycle()
                     segmenter.close()
-                    cont.resume(crispMask)
+                    cont.resume(fullMask)
                 }
                 .addOnFailureListener { e ->
+                    if (mlBitmap !== rawBitmap) mlBitmap.recycle()
                     segmenter.close()
                     cont.resumeWithException(e)
                 }
         }
 
-    // Fills the area behind the subject with surrounding background colors to prevent double-edge ghosting
+    private fun dilate(src: BooleanArray, w: Int, h: Int, passes: Int): BooleanArray {
+        var cur = src
+        repeat(passes) {
+            val next = cur.copyOf()
+            for (y in 1 until h - 1) {
+                val row = y * w
+                for (x in 1 until w - 1) {
+                    val i = row + x
+                    if (cur[i] || cur[i - 1] || cur[i + 1] || cur[i - w] || cur[i + w]) {
+                        next[i] = true
+                    }
+                }
+            }
+            cur = next
+        }
+        return cur
+    }
+
+    private fun erode(src: BooleanArray, w: Int, h: Int, passes: Int): BooleanArray {
+        var cur = src
+        repeat(passes) {
+            val next = cur.copyOf()
+            for (y in 1 until h - 1) {
+                val row = y * w
+                for (x in 1 until w - 1) {
+                    val i = row + x
+                    if (!cur[i] || !cur[i - 1] || !cur[i + 1] || !cur[i - w] || !cur[i + w]) {
+                        next[i] = false
+                    }
+                }
+            }
+            cur = next
+        }
+        return cur
+    }
+
     private fun createInpaintedBackground(rawBitmap: Bitmap, maskBitmap: Bitmap): Bitmap {
         val w = rawBitmap.width
         val h = rawBitmap.height
@@ -159,10 +250,10 @@ object DepthGenerator {
         smallPhoto.recycle()
         smallMask.recycle()
 
-        var known = BooleanArray(sn) { Color.red(mPixels[it]) < 35 }
+        var known = BooleanArray(sn) { Color.red(mPixels[it]) < 25 }
 
-        // Erode known background slightly by 2px so subject fringe colors don't bleed inward
-        repeat(2) {
+        // Erode known background by 3px so zero dark spoiler fringe leaks into the background
+        repeat(3) {
             val nextKnown = known.copyOf()
             for (y in 1 until sh - 1) {
                 val row = y * sw
@@ -176,9 +267,8 @@ object DepthGenerator {
             known = nextKnown
         }
 
-        // Iteratively diffuse background colors behind the subject
         val nextPixels = bgPixels.copyOf()
-        repeat(28) {
+        repeat(36) {
             val nextKnown = known.copyOf()
             var remaining = 0
             for (y in 0 until sh) {
@@ -221,7 +311,6 @@ object DepthGenerator {
         val filledFull = Bitmap.createScaledBitmap(filledSmall, w, h, true)
         filledSmall.recycle()
 
-        // Composite: keep sharp original pixels outside the subject, use filled pixels behind it
         val n = w * h
         val origPixels = IntArray(n)
         val fillPixels = IntArray(n)
@@ -232,7 +321,7 @@ object DepthGenerator {
         filledFull.recycle()
 
         for (i in 0 until n) {
-            if (Color.red(fullMaskPixels[i]) > 20) {
+            if (Color.red(fullMaskPixels[i]) > 15) {
                 origPixels[i] = fillPixels[i]
             }
         }
