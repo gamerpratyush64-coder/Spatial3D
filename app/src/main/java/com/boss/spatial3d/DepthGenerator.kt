@@ -472,5 +472,9 @@ object DepthGenerator {
         return outBg
     }
 
-    private fun saveBitmap(bitmap: Bitmap, file: File) {
-        FileOutputStream(file).us
+        private fun saveBitmap(bitmap: Bitmap, file: File) {
+        FileOutputStream(file).use { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+    }
+}
