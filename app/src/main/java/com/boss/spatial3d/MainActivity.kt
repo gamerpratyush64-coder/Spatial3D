@@ -21,6 +21,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
+import com.google.android.material.switchmaterial.SwitchMaterial
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
@@ -37,6 +38,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var recentsContainer: LinearLayout
     private lateinit var tvIntensityValue: TextView
     private lateinit var intensitySeek: SeekBar
+
+    private lateinit var switchDepthClock: SwitchMaterial
+    private lateinit var clockControlsGroup: LinearLayout
+    private lateinit var tvClockYValue: TextView
+    private lateinit var clockYSeek: SeekBar
+    private lateinit var tvClockSizeValue: TextView
+    private lateinit var clockSizeSeek: SeekBar
+    private lateinit var btnClockBlack: MaterialButton
+    private lateinit var btnClockWhite: MaterialButton
+    private lateinit var btnClockRed: MaterialButton
 
     private val pickMedia = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
@@ -76,7 +87,19 @@ class MainActivity : AppCompatActivity() {
         tvIntensityValue = findViewById(R.id.tvIntensityValue)
         intensitySeek = findViewById(R.id.intensitySeek)
 
+        switchDepthClock = findViewById(R.id.switchDepthClock)
+        clockControlsGroup = findViewById(R.id.clockControlsGroup)
+        tvClockYValue = findViewById(R.id.tvClockYValue)
+        clockYSeek = findViewById(R.id.clockYSeek)
+        tvClockSizeValue = findViewById(R.id.tvClockSizeValue)
+        clockSizeSeek = findViewById(R.id.clockSizeSeek)
+        btnClockBlack = findViewById(R.id.btnClockBlack)
+        btnClockWhite = findViewById(R.id.btnClockWhite)
+        btnClockRed = findViewById(R.id.btnClockRed)
+
         val prefs = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
+
+        // Depth Intensity
         val savedProgress = prefs.getInt("intensity_progress", 45)
         intensitySeek.progress = savedProgress
         tvIntensityValue.text = "$savedProgress%"
@@ -96,6 +119,61 @@ class MainActivity : AppCompatActivity() {
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
 
+        // Lockscreen Depth Clock controls
+        val clockEnabled = prefs.getBoolean("clock_enabled", true)
+        switchDepthClock.isChecked = clockEnabled
+        clockControlsGroup.visibility = if (clockEnabled) View.VISIBLE else View.GONE
+
+        switchDepthClock.setOnCheckedChangeListener { _, isChecked ->
+            clockControlsGroup.visibility = if (isChecked) View.VISIBLE else View.GONE
+            prefs.edit().putBoolean("clock_enabled", isChecked).apply()
+        }
+
+        val savedY = ((prefs.getFloat("clock_y", 0.36f) - 0.15f) * 100f).toInt().coerceIn(0, 65)
+        clockYSeek.progress = savedY
+        tvClockYValue.text = "${15 + savedY}%"
+
+        clockYSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                val pct = 15 + progress
+                tvClockYValue.text = "$pct%"
+                prefs.edit().putFloat("clock_y", pct / 100f).apply()
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+
+        val savedSize = ((prefs.getFloat("clock_size", 1.0f) - 0.6f) / 0.8f * 100f).toInt().coerceIn(0, 100)
+        clockSizeSeek.progress = savedSize
+        tvClockSizeValue.text = "${60 + (savedSize * 80 / 100)}%"
+
+        clockSizeSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                val factor = 0.6f + (progress / 100f) * 0.8f
+                tvClockSizeValue.text = "${(factor * 100).toInt()}%"
+                prefs.edit().putFloat("clock_size", factor).apply()
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+
+        val savedColor = prefs.getInt("clock_color", 0)
+        updateClockColorButtons(savedColor)
+
+        btnClockBlack.setOnClickListener {
+            prefs.edit().putInt("clock_color", 0).apply()
+            updateClockColorButtons(0)
+        }
+        btnClockWhite.setOnClickListener {
+            prefs.edit().putInt("clock_color", 1).apply()
+            updateClockColorButtons(1)
+        }
+        btnClockRed.setOnClickListener {
+            prefs.edit().putInt("clock_color", 2).apply()
+            updateClockColorButtons(2)
+        }
+
+        // Mask Brush Editor
         btnToggleEdit.setOnClickListener {
             if (maskEditorView.editMode) {
                 exitEditMode()
@@ -153,7 +231,6 @@ class MainActivity : AppCompatActivity() {
             startActivity(intent)
         }
 
-        // Load active wallpaper & recent carousel on launch
         lifecycleScope.launch {
             val active = DepthGenerator.loadActivePreview(this@MainActivity)
             if (active != null) {
@@ -163,6 +240,14 @@ class MainActivity : AppCompatActivity() {
             }
             refreshRecents()
         }
+    }
+
+    private fun updateClockColorButtons(mode: Int) {
+        val active = ColorStateList.valueOf(Color.parseColor("#FF3B5C"))
+        val inactive = ColorStateList.valueOf(Color.parseColor("#1E2533"))
+        btnClockBlack.backgroundTintList = if (mode == 0) active else inactive
+        btnClockWhite.backgroundTintList = if (mode == 1) active else inactive
+        btnClockRed.backgroundTintList = if (mode == 2) active else inactive
     }
 
     private fun exitEditMode() {
