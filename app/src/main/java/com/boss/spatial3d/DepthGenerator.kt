@@ -223,6 +223,7 @@ object DepthGenerator {
                 .addOnSuccessListener { result ->
                     val mask = result.foregroundConfidenceMask
                     val mn = mw * mh
+                    val rawConf = FloatArray(mn)
                     val strong = BooleanArray(mn)
                     val weak = BooleanArray(mn)
 
@@ -230,13 +231,14 @@ object DepthGenerator {
                         mask.rewind()
                         for (i in 0 until mn) {
                             val c = mask.get()
-                            strong[i] = c >= 0.42f
-                            weak[i] = c >= 0.06f
+                            rawConf[i] = c
+                            strong[i] = c >= 0.45f
+                            weak[i] = c >= 0.14f
                         }
                     }
 
-                    // Wide hysteresis bridge: catches detached thin spoiler wings & struts
-                    val weakBridged = dilate(weak, mw, mh, 7)
+                    // Tight circular bridge catches thin struts/spoilers without grabbing ground shadows
+                    val weakBridged = dilateCircle(weak, mw, mh, 3)
                     val connected = BooleanArray(mn)
                     val queue = IntArray(mn)
                     var head = 0
@@ -273,10 +275,10 @@ object DepthGenerator {
 
                     val joined = BooleanArray(mn) { connected[it] && weak[it] }
 
-                    // Heavy morphological closing seals thin roof pillars & spoiler gaps before hole-fill
-                    val closed = erode(dilate(joined, mw, mh, 10), mw, mh, 9)
+                    // Exact radius-3 circular close seals thin gaps with ZERO square staircasing
+                    val closed = erodeCircle(dilateCircle(joined, mw, mh, 3), mw, mh, 3)
 
-                    // Edge flood-fill seals interior windows completely
+                    // Flood-fill background from edges to seal enclosed windows
                     val visited = BooleanArray(mn)
                     head = 0
                     tail = 0
@@ -307,7 +309,15 @@ object DepthGenerator {
                         if (cy + 1 < mh) enqueueBg(cur + mw)
                     }
 
-                    val solidFg = BooleanArray(mn) { closed[it] || !visited[it] }
+                    // Keep organic anti-aliased ML Kit edges while sealing interior holes solidly
+                    val softAlpha = FloatArray(mn)
+                    for (i in 0 until mn) {
+                        softAlpha[i] = when {
+                            !visited[i] && !closed[i] -> 1f // Enclosed window hole
+                            closed[i] -> ((rawConf[i] - 0.14f) / 0.36f).coerceIn(0.65f, 1f)
+                            else -> ((rawConf[i] - 0.30f) / 0.35f).coerceIn(0f, 1f)
+                        }
+                    }
 
                     val pixels = IntArray(mn)
                     for (y in 0 until mh) {
@@ -316,16 +326,16 @@ object DepthGenerator {
                         for (x in 0 until mw) {
                             val x0 = max(0, x - 1)
                             val x1 = min(mw - 1, x + 1)
-                            var sum = 0
+                            var sum = 0f
                             var cnt = 0
                             for (ny in y0..y1) {
                                 val nRow = ny * mw
                                 for (nx in x0..x1) {
-                                    if (solidFg[nRow + nx]) sum++
+                                    sum += softAlpha[nRow + nx]
                                     cnt++
                                 }
                             }
-                            val v = (sum * 255) / cnt
+                            val v = ((sum / cnt) * 255f).toInt().coerceIn(0, 255)
                             pixels[y * mw + x] = Color.rgb(v, v, v)
                         }
                     }
@@ -349,67 +359,85 @@ object DepthGenerator {
                 }
         }
 
-    private fun dilate(src: BooleanArray, w: Int, h: Int, radius: Int): BooleanArray {
-        val horiz = BooleanArray(w * h)
-        for (y in 0 until h) {
-            val row = y * w
-            var count = 0
-            for (x in 0 until min(w, radius + 1)) {
-                if (src[row + x]) count++
-            }
-            for (x in 0 until w) {
-                horiz[row + x] = count > 0
-                val outX = x - radius
-                if (outX >= 0 && src[row + outX]) count--
-                val inX = x + radius + 1
-                if (inX < w && src[row + inX]) count++
+    private fun dilateCircle(src: BooleanArray, w: Int, h: Int, radius: Int): BooleanArray {
+        val out = src.copyOf()
+        val dxList = ArrayList<Int>()
+        val dyList = ArrayList<Int>()
+        val r2 = radius * radius
+        for (dy in -radius..radius) {
+            for (dx in -radius..radius) {
+                if ((dx != 0 || dy != 0) && dx * dx + dy * dy <= r2) {
+                    dxList.add(dx)
+                    dyList.add(dy)
+                }
             }
         }
-        val out = BooleanArray(w * h)
-        for (x in 0 until w) {
-            var count = 0
-            for (y in 0 until min(h, radius + 1)) {
-                if (horiz[y * w + x]) count++
-            }
-            for (y in 0 until h) {
-                out[y * w + x] = count > 0
-                val outY = y - radius
-                if (outY >= 0 && horiz[outY * w + x]) count--
-                val inY = y + radius + 1
-                if (inY < h && horiz[inY * w + x]) count++
+        val dxs = dxList.toIntArray()
+        val dys = dyList.toIntArray()
+        val kCount = dxs.size
+
+        for (y in 0 until h) {
+            val row = y * w
+            for (x in 0 until w) {
+                val i = row + x
+                if (!src[i]) continue
+                val isBoundary = (x == 0 || !src[i - 1]) ||
+                    (x == w - 1 || !src[i + 1]) ||
+                    (y == 0 || !src[i - w]) ||
+                    (y == h - 1 || !src[i + w])
+                if (!isBoundary) continue
+                for (k in 0 until kCount) {
+                    val nx = x + dxs[k]
+                    val ny = y + dys[k]
+                    if (nx in 0 until w && ny in 0 until h) {
+                        out[ny * w + nx] = true
+                    }
+                }
             }
         }
         return out
     }
 
-    private fun erode(src: BooleanArray, w: Int, h: Int, radius: Int): BooleanArray {
+    private fun erodeCircle(src: BooleanArray, w: Int, h: Int, radius: Int): BooleanArray {
         val inv = BooleanArray(src.size) { !src[it] }
-        val dilatedInv = dilate(inv, w, h, radius)
+        val dilatedInv = dilateCircle(inv, w, h, radius)
         return BooleanArray(src.size) { !dilatedInv[it] }
     }
 
+    // Half-res 8-neighbor diffusion + harmonic relaxation prevents blocky seams behind tilted subjects
     private fun createInpaintedBackground(rawBitmap: Bitmap, maskBitmap: Bitmap): Bitmap {
         val w = rawBitmap.width
         val h = rawBitmap.height
-        val sw = max(1, w / 4)
-        val sh = max(1, h / 4)
+        val scale = min(1f, 720f / max(w, h))
+        val sw = max(1, (w * scale).toInt())
+        val sh = max(1, (h * scale).toInt())
         val sn = sw * sh
 
         val smallPhoto = Bitmap.createScaledBitmap(rawBitmap, sw, sh, true)
         val smallMask = Bitmap.createScaledBitmap(maskBitmap, sw, sh, true)
 
-        val bgPixels = IntArray(sn)
+        val srcPixels = IntArray(sn)
         val mPixels = IntArray(sn)
-        smallPhoto.getPixels(bgPixels, 0, sw, 0, 0, sw, sh)
+        smallPhoto.getPixels(srcPixels, 0, sw, 0, 0, sw, sh)
         smallMask.getPixels(mPixels, 0, sw, 0, 0, sw, sh)
         smallPhoto.recycle()
         smallMask.recycle()
 
-        var known = BooleanArray(sn) { Color.red(mPixels[it]) < 15 }
-        known = erode(known, sw, sh, 4)
+        val origKnown = erodeCircle(BooleanArray(sn) { Color.red(mPixels[it]) < 24 }, sw, sh, 2)
+        var known = origKnown.copyOf()
 
-        val nextPixels = bgPixels.copyOf()
-        repeat(55) {
+        val rBuf = FloatArray(sn) { Color.red(srcPixels[it]).toFloat() }
+        val gBuf = FloatArray(sn) { Color.green(srcPixels[it]).toFloat() }
+        val bBuf = FloatArray(sn) { Color.blue(srcPixels[it]).toFloat() }
+        val nr = rBuf.copyOf()
+        val ng = gBuf.copyOf()
+        val nb = bBuf.copyOf()
+
+        val nxOff = intArrayOf(-1, 1, 0, 0, -1, 1, -1, 1)
+        val nyOff = intArrayOf(0, 0, -1, 1, -1, -1, 1, 1)
+        val nWts = floatArrayOf(1f, 1f, 1f, 1f, 0.7f, 0.7f, 0.7f, 0.7f)
+
+        repeat(75) {
             val nextKnown = known.copyOf()
             var remaining = 0
             for (y in 0 until sh) {
@@ -417,24 +445,23 @@ object DepthGenerator {
                 for (x in 0 until sw) {
                     val i = row + x
                     if (!known[i]) {
-                        var r = 0
-                        var g = 0
-                        var b = 0
-                        var count = 0
-                        if (x > 0 && known[i - 1]) {
-                            val c = bgPixels[i - 1]; r += Color.red(c); g += Color.green(c); b += Color.blue(c); count++
+                        var rs = 0f; var gs = 0f; var bs = 0f; var ws = 0f
+                        for (k in 0 until 8) {
+                            val nx = x + nxOff[k]
+                            val ny = y + nyOff[k]
+                            if (nx in 0 until sw && ny in 0 until sh) {
+                                val ni = ny * sw + nx
+                                if (known[ni]) {
+                                    val wt = nWts[k]
+                                    rs += rBuf[ni] * wt
+                                    gs += gBuf[ni] * wt
+                                    bs += bBuf[ni] * wt
+                                    ws += wt
+                                }
+                            }
                         }
-                        if (x + 1 < sw && known[i + 1]) {
-                            val c = bgPixels[i + 1]; r += Color.red(c); g += Color.green(c); b += Color.blue(c); count++
-                        }
-                        if (y > 0 && known[i - sw]) {
-                            val c = bgPixels[i - sw]; r += Color.red(c); g += Color.green(c); b += Color.blue(c); count++
-                        }
-                        if (y + 1 < sh && known[i + sw]) {
-                            val c = bgPixels[i + sw]; r += Color.red(c); g += Color.green(c); b += Color.blue(c); count++
-                        }
-                        if (count > 0) {
-                            nextPixels[i] = Color.rgb(r / count, g / count, b / count)
+                        if (ws > 0f) {
+                            nr[i] = rs / ws; ng[i] = gs / ws; nb[i] = bs / ws
                             nextKnown[i] = true
                         } else {
                             remaining++
@@ -442,28 +469,63 @@ object DepthGenerator {
                     }
                 }
             }
-            System.arraycopy(nextPixels, 0, bgPixels, 0, sn)
+            System.arraycopy(nr, 0, rBuf, 0, sn)
+            System.arraycopy(ng, 0, gBuf, 0, sn)
+            System.arraycopy(nb, 0, bBuf, 0, sn)
             known = nextKnown
             if (remaining == 0) return@repeat
         }
 
+        // Harmonic smoothing passes erase sharp medial seams inside the filled hole
+        repeat(8) {
+            for (y in 1 until sh - 1) {
+                val row = y * sw
+                for (x in 1 until sw - 1) {
+                    val i = row + x
+                    if (!origKnown[i]) {
+                        nr[i] = (rBuf[i - 1] + rBuf[i + 1] + rBuf[i - sw] + rBuf[i + sw]) * 0.25f
+                        ng[i] = (gBuf[i - 1] + gBuf[i + 1] + gBuf[i - sw] + gBuf[i + sw]) * 0.25f
+                        nb[i] = (bBuf[i - 1] + bBuf[i + 1] + bBuf[i - sw] + bBuf[i + sw]) * 0.25f
+                    }
+                }
+            }
+            System.arraycopy(nr, 0, rBuf, 0, sn)
+            System.arraycopy(ng, 0, gBuf, 0, sn)
+            System.arraycopy(nb, 0, bBuf, 0, sn)
+        }
+
+        val filledPixels = IntArray(sn) {
+            Color.rgb(
+                rBuf[it].toInt().coerceIn(0, 255),
+                gBuf[it].toInt().coerceIn(0, 255),
+                bBuf[it].toInt().coerceIn(0, 255)
+            )
+        }
         val filledSmall = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888)
-        filledSmall.setPixels(bgPixels, 0, sw, 0, 0, sw, sh)
+        filledSmall.setPixels(filledPixels, 0, sw, 0, 0, sw, sh)
         val filledFull = Bitmap.createScaledBitmap(filledSmall, w, h, true)
         filledSmall.recycle()
 
         val n = w * h
         val origPixels = IntArray(n)
-        val fillPixels = IntArray(n)
+        val fillFullPixels = IntArray(n)
         val fullMaskPixels = IntArray(n)
         rawBitmap.getPixels(origPixels, 0, w, 0, 0, w, h)
-        filledFull.getPixels(fillPixels, 0, w, 0, 0, w, h)
+        filledFull.getPixels(fillFullPixels, 0, w, 0, 0, w, h)
         maskBitmap.getPixels(fullMaskPixels, 0, w, 0, 0, w, h)
         filledFull.recycle()
 
+        // Feathered blend removes any harsh edge transition between original and inpainted background
         for (i in 0 until n) {
-            if (Color.red(fullMaskPixels[i]) > 10) {
-                origPixels[i] = fillPixels[i]
+            val m = Color.red(fullMaskPixels[i])
+            if (m > 8) {
+                val t = ((m - 8) / 56f).coerceIn(0f, 1f)
+                val o = origPixels[i]
+                val f = fillFullPixels[i]
+                val rr = (Color.red(o) * (1f - t) + Color.red(f) * t).toInt()
+                val gg = (Color.green(o) * (1f - t) + Color.green(f) * t).toInt()
+                val bb = (Color.blue(o) * (1f - t) + Color.blue(f) * t).toInt()
+                origPixels[i] = Color.rgb(rr, gg, bb)
             }
         }
 
@@ -472,7 +534,7 @@ object DepthGenerator {
         return outBg
     }
 
-        private fun saveBitmap(bitmap: Bitmap, file: File) {
+    private fun saveBitmap(bitmap: Bitmap, file: File) {
         FileOutputStream(file).use { out ->
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
         }
