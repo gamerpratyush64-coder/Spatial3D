@@ -38,11 +38,14 @@ class SpatialWallpaperService : WallpaperService() {
                     Intent.ACTION_TIME_TICK,
                     Intent.ACTION_TIME_CHANGED -> renderer.needsClockRedraw = true
                     Intent.ACTION_USER_PRESENT -> {
-                        renderer.isLockscreen = false
+                        // Animate Lockscreen -> Homescreen
+                        renderer.targetTransition = 1f
                         renderer.targetClockAlpha = 0f
                     }
                     Intent.ACTION_SCREEN_OFF -> {
-                        renderer.isLockscreen = true
+                        // Snap back to Lockscreen while screen is off
+                        renderer.targetTransition = 0f
+                        renderer.transitionProgress = 0f
                         val show = renderer.clockConfig.enabled || renderer.clockConfig.customText.isNotBlank()
                         renderer.targetClockAlpha = if (show) 1f else 0f
                         renderer.clockAlpha = renderer.targetClockAlpha
@@ -50,7 +53,8 @@ class SpatialWallpaperService : WallpaperService() {
                     }
                     Intent.ACTION_SCREEN_ON -> {
                         val locked = isPreview || keyguardManager.isKeyguardLocked
-                        renderer.isLockscreen = locked
+                        renderer.targetTransition = if (locked) 0f else 1f
+                        if (locked) renderer.transitionProgress = 0f
                         val hasOverlay = renderer.clockConfig.enabled || renderer.clockConfig.customText.isNotBlank()
                         val show = hasOverlay && locked
                         renderer.targetClockAlpha = if (show) 1f else 0f
@@ -97,13 +101,15 @@ class SpatialWallpaperService : WallpaperService() {
                 renderer.intensity = prefs.getFloat("intensity", 0.035f)
                 renderer.zoom = prefs.getFloat("zoom", 1.05f)
                 renderer.useVideoBg = prefs.getBoolean("use_video_bg", false)
-                renderer.useSeparateHome = prefs.getBoolean("use_separate_home", false)
+                renderer.useSeparateHome = prefs.getBoolean("use_separate_home", true)
                 renderer.clockConfig = ClockConfig.load(applicationContext)
+                renderer.transitionConfig = TransitionConfig.load(applicationContext)
                 renderer.needsReload = true
                 renderer.needsClockRedraw = true
 
                 val locked = isPreview || keyguardManager.isKeyguardLocked
-                renderer.isLockscreen = locked
+                renderer.targetTransition = if (locked) 0f else 1f
+                if (locked) renderer.transitionProgress = 0f
                 val hasOverlay = renderer.clockConfig.enabled || renderer.clockConfig.customText.isNotBlank()
                 val showClock = hasOverlay && locked
                 renderer.targetClockAlpha = if (showClock) 1f else 0f
