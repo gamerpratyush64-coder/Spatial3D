@@ -11,6 +11,7 @@ import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.min
 
 class ClockPreviewView @JvmOverloads constructor(
@@ -18,41 +19,57 @@ class ClockPreviewView @JvmOverloads constructor(
     attrs: AttributeSet? = null
 ) : View(context, attrs) {
 
+    enum class ActiveTarget { CLOCK, TEXT }
+
     var config: ClockConfig = ClockConfig()
         set(value) {
             field = value
             invalidate()
         }
 
-    var onTransformChanged: ((xPos: Float, yPos: Float, sizeFactor: Float) -> Unit)? = null
+    var activeTarget: ActiveTarget = ActiveTarget.CLOCK
+    var onClockTransformChanged: ((xPos: Float, yPos: Float, sizeFactor: Float) -> Unit)? = null
+    var onTextTransformChanged: ((xPos: Float, yPos: Float, sizeFactor: Float) -> Unit)? = null
+    var onElementTapped: ((target: ActiveTarget) -> Unit)? = null
+    var onBackgroundTapped: (() -> Unit)? = null
 
     private var photoBitmap: Bitmap? = null
     private var fgCutout: Bitmap? = null
     private val phoneRect = RectF()
 
     private var isAdjusting = false
+    private var hasDragged = false
+    private var downX = 0f
+    private var downY = 0f
     private var lastX = 0f
     private var lastY = 0f
     private var activePointerCount = 0
 
     private val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(225, 255, 255, 255)
+        color = Color.argb(230, 255, 255, 255)
         style = Paint.Style.STROKE
         strokeWidth = 6f
         strokeCap = Paint.Cap.ROUND
     }
 
     private val snapGuidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(140, 255, 59, 92)
+        color = Color.argb(150, 255, 59, 92)
         style = Paint.Style.STROKE
         strokeWidth = 3f
     }
 
     private val scaleDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScale(detector: ScaleGestureDetector): Boolean {
-            val newSize = (config.sizeFactor * detector.scaleFactor).coerceIn(0.45f, 1.75f)
-            config = config.copy(sizeFactor = newSize)
-            onTransformChanged?.invoke(config.xPos, config.yPos, newSize)
+            hasDragged = true
+            if (activeTarget == ActiveTarget.TEXT && config.customText.isNotBlank()) {
+                val newSize = (config.customTextSize * detector.scaleFactor).coerceIn(0.45f, 1.90f)
+                config = config.copy(customTextSize = newSize)
+                onTextTransformChanged?.invoke(config.customTextX, config.customTextY, newSize)
+            } else {
+                val newSize = (config.sizeFactor * detector.scaleFactor).coerceIn(0.45f, 1.75f)
+                config = config.copy(sizeFactor = newSize)
+                onClockTransformChanged?.invoke(config.xPos, config.yPos, newSize)
+            }
             return true
         }
     })
@@ -65,7 +82,6 @@ class ClockPreviewView @JvmOverloads constructor(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        // Phone 9:19.5 aspect ratio centered inside preview card
         val targetAspect = 9f / 19.5f
         val viewAspect = w.toFloat() / h.coerceAtLeast(1).toFloat()
         val pw: Float
@@ -82,9 +98,25 @@ class ClockPreviewView @JvmOverloads constructor(
         phoneRect.set(left, top, left + pw, top + ph)
     }
 
+    private fun getClockRect(): RectF {
+        val cx = phoneRect.left + phoneRect.width() * config.xPos
+        val cy = phoneRect.top + phoneRect.height() * config.yPos
+        val boxW = phoneRect.width() * (0.72f * config.sizeFactor).coerceIn(0.36f, 0.94f)
+        val boxH = phoneRect.height() * (0.24f * config.sizeFactor).coerceIn(0.14f, 0.52f)
+        return RectF(cx - boxW * 0.5f, cy - boxH * 0.5f, cx + boxW * 0.5f, cy + boxH * 0.5f)
+    }
+
+    private fun getTextRect(): RectF {
+        val cx = phoneRect.left + phoneRect.width() * config.customTextX
+        val cy = phoneRect.top + phoneRect.height() * config.customTextY
+        val boxW = phoneRect.width() * (0.72f * config.customTextSize).coerceIn(0.36f, 0.94f)
+        val boxH = phoneRect.height() * (0.18f * config.customTextSize).coerceIn(0.12f, 0.44f)
+        return RectF(cx - boxW * 0.5f, cy - boxH * 0.5f, cx + boxW * 0.5f, cy + boxH * 0.5f)
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        canvas.drawColor(Color.parseColor("#0D1017"))
+        canvas.drawColor(Color.parseColor("#050608"))
         if (phoneRect.isEmpty) return
 
         canvas.save()
@@ -92,7 +124,6 @@ class ClockPreviewView @JvmOverloads constructor(
 
         photoBitmap?.let { drawCenterCrop(canvas, it, phoneRect) }
 
-        // Draw clock inside phoneRect coordinate space
         canvas.save()
         canvas.translate(phoneRect.left, phoneRect.top)
         val pw = phoneRect.width().toInt().coerceAtLeast(1)
@@ -111,16 +142,11 @@ class ClockPreviewView @JvmOverloads constructor(
             canvas.restore()
         }
 
-        // Google Lens-style corner brackets while dragging/pinching
-        if (isAdjusting && config.enabled) {
-            val cx = phoneRect.left + phoneRect.width() * config.xPos
-            val cy = phoneRect.top + phoneRect.height() * config.yPos
-            val boxW = phoneRect.width() * (0.68f * config.sizeFactor).coerceIn(0.32f, 0.92f)
-            val boxH = phoneRect.height() * (0.24f * config.sizeFactor).coerceIn(0.14f, 0.52f)
-            val rect = RectF(cx - boxW * 0.5f, cy - boxH * 0.5f, cx + boxW * 0.5f, cy + boxH * 0.5f)
+        if (isAdjusting) {
+            val rect = if (activeTarget == ActiveTarget.TEXT && config.customText.isNotBlank()) getTextRect() else getClockRect()
             drawLensBrackets(canvas, rect)
-
-            if (abs(config.xPos - 0.50f) < 0.02f) {
+            val xNow = if (activeTarget == ActiveTarget.TEXT) config.customTextX else config.xPos
+            if (abs(xNow - 0.50f) < 0.02f) {
                 canvas.drawLine(phoneRect.centerX(), phoneRect.top, phoneRect.centerX(), phoneRect.bottom, snapGuidePaint)
             }
         }
@@ -130,22 +156,18 @@ class ClockPreviewView @JvmOverloads constructor(
 
     private fun drawLensBrackets(canvas: Canvas, r: RectF) {
         val len = min(r.width(), r.height()) * 0.22f
-        // Top-left
         canvas.drawLine(r.left, r.top + len, r.left, r.top, framePaint)
         canvas.drawLine(r.left, r.top, r.left + len, r.top, framePaint)
-        // Top-right
         canvas.drawLine(r.right - len, r.top, r.right, r.top, framePaint)
         canvas.drawLine(r.right, r.top, r.right, r.top + len, framePaint)
-        // Bottom-left
         canvas.drawLine(r.left, r.bottom - len, r.left, r.bottom, framePaint)
         canvas.drawLine(r.left, r.bottom, r.left + len, r.bottom, framePaint)
-        // Bottom-right
         canvas.drawLine(r.right - len, r.bottom, r.right, r.bottom, framePaint)
         canvas.drawLine(r.right, r.bottom, r.right, r.bottom - len, framePaint)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (!config.enabled || phoneRect.isEmpty) return false
+        if (phoneRect.isEmpty) return false
         parent?.requestDisallowInterceptTouchEvent(true)
         scaleDetector.onTouchEvent(event)
 
@@ -153,31 +175,71 @@ class ClockPreviewView @JvmOverloads constructor(
         val focusY = if (event.pointerCount >= 2) (event.getY(0) + event.getY(1)) * 0.5f else event.y
 
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+            MotionEvent.ACTION_DOWN -> {
+                downX = focusX; downY = focusY
+                lastX = focusX; lastY = focusY
+                hasDragged = false
+                activePointerCount = event.pointerCount
+
+                // Auto-detect whether user touched Custom Text or Clock
+                if (config.customText.isNotBlank() && getTextRect().contains(focusX, focusY)) {
+                    activeTarget = ActiveTarget.TEXT
+                    isAdjusting = true
+                } else if (config.enabled && getClockRect().contains(focusX, focusY)) {
+                    activeTarget = ActiveTarget.CLOCK
+                    isAdjusting = true
+                } else {
+                    isAdjusting = false
+                }
+                invalidate()
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
                 isAdjusting = true
-                lastX = focusX
-                lastY = focusY
+                hasDragged = true
+                lastX = focusX; lastY = focusY
                 activePointerCount = event.pointerCount
                 invalidate()
             }
             MotionEvent.ACTION_MOVE -> {
-                if (event.pointerCount == activePointerCount) {
+                if (hypot(focusX - downX, focusY - downY) > 14f) {
+                    hasDragged = true
+                    isAdjusting = true
+                }
+                if (isAdjusting && event.pointerCount == activePointerCount) {
                     val dx = (focusX - lastX) / phoneRect.width()
                     val dy = (focusY - lastY) / phoneRect.height()
-                    var nx = (config.xPos + dx).coerceIn(0.14f, 0.86f)
-                    val ny = (config.yPos + dy).coerceIn(0.12f, 0.84f)
-                    if (abs(nx - 0.50f) < 0.015f) nx = 0.50f
-                    config = config.copy(xPos = nx, yPos = ny)
-                    onTransformChanged?.invoke(nx, ny, config.sizeFactor)
+                    if (activeTarget == ActiveTarget.TEXT && config.customText.isNotBlank()) {
+                        var nx = (config.customTextX + dx).coerceIn(0.14f, 0.86f)
+                        val ny = (config.customTextY + dy).coerceIn(0.12f, 0.88f)
+                        if (abs(nx - 0.50f) < 0.015f) nx = 0.50f
+                        config = config.copy(customTextX = nx, customTextY = ny)
+                        onTextTransformChanged?.invoke(nx, ny, config.customTextSize)
+                    } else {
+                        var nx = (config.xPos + dx).coerceIn(0.14f, 0.86f)
+                        val ny = (config.yPos + dy).coerceIn(0.12f, 0.86f)
+                        if (abs(nx - 0.50f) < 0.015f) nx = 0.50f
+                        config = config.copy(xPos = nx, yPos = ny)
+                        onClockTransformChanged?.invoke(nx, ny, config.sizeFactor)
+                    }
                 }
-                lastX = focusX
-                lastY = focusY
+                lastX = focusX; lastY = focusY
                 activePointerCount = event.pointerCount
             }
             MotionEvent.ACTION_POINTER_UP -> {
                 activePointerCount = 0
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (!hasDragged) {
+                    if (config.customText.isNotBlank() && getTextRect().contains(focusX, focusY)) {
+                        activeTarget = ActiveTarget.TEXT
+                        onElementTapped?.invoke(ActiveTarget.TEXT)
+                    } else if (config.enabled && getClockRect().contains(focusX, focusY)) {
+                        activeTarget = ActiveTarget.CLOCK
+                        onElementTapped?.invoke(ActiveTarget.CLOCK)
+                    } else {
+                        onBackgroundTapped?.invoke()
+                    }
+                }
                 isAdjusting = false
                 activePointerCount = 0
                 parent?.requestDisallowInterceptTouchEvent(false)
@@ -189,10 +251,8 @@ class ClockPreviewView @JvmOverloads constructor(
 
     private fun drawCenterCrop(canvas: Canvas, bmp: Bitmap, dst: RectF) {
         val scale = maxOf(dst.width() / bmp.width, dst.height() / bmp.height)
-        val dw = bmp.width * scale
-        val dh = bmp.height * scale
-        val left = dst.centerX() - dw * 0.5f
-        val top = dst.centerY() - dh * 0.5f
+        val dw = bmp.width * scale; val dh = bmp.height * scale
+        val left = dst.centerX() - dw * 0.5f; val top = dst.centerY() - dh * 0.5f
         canvas.drawBitmap(bmp, null, RectF(left, top, left + dw, top + dh), null)
     }
 }

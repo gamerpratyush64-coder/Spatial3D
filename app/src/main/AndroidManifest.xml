@@ -11,6 +11,10 @@
         android:label="@string/app_name"
         android:theme="@style/Theme.Material3.DayNight.NoActionBar">
 
+        <meta-data
+            android:name="spatial3d_version"
+            android:value="v3.3" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true">
@@ -31,7 +35,7 @@
         <service
             android:name=".SpatialWallpaperService"
             android:exported="true"
-            android:label="Spatial3D Live Wallpaper"
+            android:label="Spatial3D v3.3 Live Wallpaper"
             android:permission="android.permission.BIND_WALLPAPER">
             <intent-filter>
                 <action android:name="android.service.wallpaper.WallpaperService" />

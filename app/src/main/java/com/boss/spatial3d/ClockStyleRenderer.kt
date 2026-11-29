@@ -57,10 +57,12 @@ data class ClockConfig(
     val showBattery: Boolean = true,
     val showAlarm: Boolean = true,
     val showWeekday: Boolean = true,
-    // v3.0 Custom Depth Text (OxygenOS Flux style poster text)
+    // v3.3 Custom Depth Text (free X/Y, 2-finger pinch size, 8 font styles)
     val customText: String = "",
     val customTextSize: Float = 1.0f,
-    val customTextY: Float = 0.54f
+    val customTextX: Float = 0.50f,
+    val customTextY: Float = 0.62f,
+    val customTextFontId: Int = 0
 ) {
     companion object {
         fun load(context: Context): ClockConfig {
@@ -87,7 +89,9 @@ data class ClockConfig(
                 showWeekday = p.getBoolean("clock_show_weekday", true),
                 customText = p.getString("clock_custom_text", "") ?: "",
                 customTextSize = p.getFloat("clock_custom_text_size", 1.0f),
-                customTextY = p.getFloat("clock_custom_text_y", 0.54f)
+                customTextX = p.getFloat("clock_custom_text_x", 0.50f),
+                customTextY = p.getFloat("clock_custom_text_y", 0.62f),
+                customTextFontId = p.getInt("clock_custom_text_font", 0)
             )
         }
 
@@ -114,7 +118,9 @@ data class ClockConfig(
                 .putBoolean("clock_show_weekday", c.showWeekday)
                 .putString("clock_custom_text", c.customText)
                 .putFloat("clock_custom_text_size", c.customTextSize)
+                .putFloat("clock_custom_text_x", c.customTextX)
                 .putFloat("clock_custom_text_y", c.customTextY)
+                .putInt("clock_custom_text_font", c.customTextFontId)
                 .apply()
         }
     }
@@ -136,6 +142,18 @@ object ClockStyleRenderer {
         "Mirror Reflect",
         "Hairline Tall",
         "Triple Side"
+    )
+
+    val TEXT_FONT_NAMES = listOf(
+        "Poster Black",
+        "Condensed",
+        "Hairline",
+        "Classic Serif",
+        "Tech Mono",
+        "Sport Italic",
+        "Wide Impact",
+        "Hollow Outline",
+        "Custom .ttf"
     )
 
     val PRESET_COLORS = intArrayOf(
@@ -226,18 +244,22 @@ object ClockStyleRenderer {
         )
     }
 
+    private fun loadImportedTypeface(path: String?): Typeface? {
+        if (path.isNullOrEmpty()) return null
+        if (cachedFontPath == path && cachedTypeface != null) return cachedTypeface
+        val f = File(path)
+        if (!f.exists()) return null
+        return try {
+            val tf = Typeface.createFromFile(f)
+            cachedFontPath = path
+            cachedTypeface = tf
+            tf
+        } catch (_: Exception) { null }
+    }
+
     private fun resolveTypeface(config: ClockConfig): Typeface {
-        if (config.fontId == 4 && !config.customFontPath.isNullOrEmpty()) {
-            if (cachedFontPath == config.customFontPath && cachedTypeface != null) return cachedTypeface!!
-            val f = File(config.customFontPath)
-            if (f.exists()) {
-                try {
-                    val tf = Typeface.createFromFile(f)
-                    cachedFontPath = config.customFontPath
-                    cachedTypeface = tf
-                    return tf
-                } catch (_: Exception) {}
-            }
+        if (config.fontId == 4) {
+            loadImportedTypeface(config.customFontPath)?.let { return it }
         }
         return when (config.fontId) {
             1 -> Typeface.create("sans-serif", Typeface.BOLD)
@@ -267,9 +289,8 @@ object ClockStyleRenderer {
 
         val typeface = resolveTypeface(config)
 
-        // Draw OxygenOS Flux Custom Depth Text (works even if clock is off, or paired with clock)
         if (config.customText.isNotBlank()) {
-            drawFluxCustomText(canvas, width, height, config, typeface, primaryColor)
+            drawFluxCustomText(canvas, width, height, config, primaryColor)
         }
 
         if (!config.enabled) return
@@ -317,28 +338,46 @@ object ClockStyleRenderer {
 
     private fun drawFluxCustomText(
         canvas: Canvas, w: Int, h: Int,
-        cfg: ClockConfig, userTf: Typeface, primaryColor: Int
+        cfg: ClockConfig, primaryColor: Int
     ) {
         val text = cfg.customText.trim().uppercase(Locale.getDefault())
         if (text.isEmpty()) return
 
-        val tf = if (cfg.fontId == 4) userTf else Typeface.create("sans-serif-black", Typeface.BOLD)
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = applyAlpha(primaryColor, 215)
-            typeface = tf
-            textAlign = Paint.Align.CENTER
-            textSize = w * 0.22f * cfg.customTextSize.coerceIn(0.45f, 1.85f)
-            letterSpacing = 0.04f
+        var sx = 0.92f
+        var sy = 1.22f
+        var isOutline = false
+        val tf = when (cfg.customTextFontId) {
+            1 -> { sx = 0.78f; sy = 1.40f; Typeface.create("sans-serif-condensed", Typeface.BOLD) }
+            2 -> { sx = 0.85f; sy = 1.35f; Typeface.create("sans-serif-thin", Typeface.NORMAL) }
+            3 -> { sx = 0.96f; sy = 1.12f; Typeface.create(Typeface.SERIF, Typeface.BOLD) }
+            4 -> { sx = 0.95f; sy = 1.10f; Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) }
+            5 -> { sx = 0.95f; sy = 1.18f; Typeface.create("sans-serif-black", Typeface.BOLD_ITALIC) }
+            6 -> { sx = 1.18f; sy = 1.02f; Typeface.create("sans-serif-black", Typeface.BOLD) }
+            7 -> { isOutline = true; sx = 0.94f; sy = 1.22f; Typeface.create("sans-serif-black", Typeface.BOLD) }
+            8 -> loadImportedTypeface(cfg.customFontPath) ?: Typeface.create("sans-serif-black", Typeface.BOLD)
+            else -> Typeface.create("sans-serif-black", Typeface.BOLD)
         }
 
-        val cx = w * 0.5f
-        val cy = h * cfg.customTextY.coerceIn(0.14f, 0.88f)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = applyAlpha(primaryColor, 220)
+            typeface = tf
+            textAlign = Paint.Align.CENTER
+            textSize = w * 0.21f * cfg.customTextSize.coerceIn(0.45f, 1.90f)
+            letterSpacing = 0.04f
+            if (isOutline) {
+                style = Paint.Style.STROKE
+                strokeWidth = w * 0.0085f * cfg.customTextSize.coerceIn(0.6f, 1.5f)
+            }
+        }
+
+        val cx = w * cfg.customTextX.coerceIn(0.10f, 0.90f)
+        val cy = h * cfg.customTextY.coerceIn(0.12f, 0.90f)
         val lines = text.split("\n").take(3)
         val lineStep = p.textSize * 0.96f
         val startY = cy - ((lines.size - 1) * lineStep) * 0.5f
 
         canvas.save()
-        canvas.scale(0.92f, 1.22f, cx, cy)
+        canvas.scale(sx, sy, cx, cy)
         val fm = p.fontMetrics
         val baselineShift = -(fm.ascent + fm.descent) * 0.5f
         lines.forEachIndexed { idx, line ->
