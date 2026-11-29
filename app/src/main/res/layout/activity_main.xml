@@ -28,11 +28,10 @@
         <!-- 2 Side-by-Side Windows: Lockscreen & Homescreen -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="310dp"
+            android:layout_height="300dp"
             android:layout_marginBottom="12dp"
             android:orientation="horizontal">
 
-            <!-- Window 1: Lockscreen -->
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
@@ -89,7 +88,6 @@
                 </FrameLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- Window 2: Homescreen -->
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
@@ -150,8 +148,8 @@
         <!-- Bento Row 1: Clock & Text | Magic Mask -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="118dp"
-            android:layout_marginBottom="12dp"
+            android:layout_height="112dp"
+            android:layout_marginBottom="10dp"
             android:orientation="horizontal">
 
             <com.google.android.material.card.MaterialCardView
@@ -175,10 +173,10 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_gravity="center_horizontal"
-                        android:layout_marginBottom="10dp"
+                        android:layout_marginBottom="8dp"
                         android:text="12:30"
                         android:textColor="#E8A87C"
-                        android:textSize="28sp"
+                        android:textSize="26sp"
                         android:textStyle="bold" />
 
                     <LinearLayout
@@ -225,10 +223,10 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_gravity="center_horizontal"
-                        android:layout_marginBottom="10dp"
+                        android:layout_marginBottom="8dp"
                         android:text="⊞"
                         android:textColor="#E07A5F"
-                        android:textSize="32sp" />
+                        android:textSize="30sp" />
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -254,11 +252,11 @@
             </com.google.android.material.card.MaterialCardView>
         </LinearLayout>
 
-        <!-- Bento Row 2: Transition Studio | Apply 3D -->
+        <!-- Bento Row 2: Transitions | Always-On Display (OLED & LCD) -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="110dp"
-            android:layout_marginBottom="12dp"
+            android:layout_height="104dp"
+            android:layout_marginBottom="10dp"
             android:orientation="horizontal">
 
             <com.google.android.material.card.MaterialCardView
@@ -284,7 +282,7 @@
                         android:layout_marginBottom="4dp"
                         android:text="✨ Transitions"
                         android:textColor="#FFFFFF"
-                        android:textSize="14sp"
+                        android:textSize="13sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -298,19 +296,19 @@
             </com.google.android.material.card.MaterialCardView>
 
             <com.google.android.material.card.MaterialCardView
-                android:id="@+id/cardApply3D"
+                android:id="@+id/cardAodStudio"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:layout_marginStart="6dp"
-                app:cardBackgroundColor="#FFFFFF"
+                app:cardBackgroundColor="#161618"
                 app:cardCornerRadius="24dp"
                 app:cardElevation="0dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:gravity="center"
+                    android:gravity="bottom"
                     android:orientation="vertical"
                     android:padding="16dp">
 
@@ -318,26 +316,40 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="4dp"
-                        android:text="⚡ Apply 3D"
-                        android:textColor="#000000"
-                        android:textSize="16sp"
+                        android:text="🌙 Always-On"
+                        android:textColor="#FFFFFF"
+                        android:textSize="13sp"
                         android:textStyle="bold" />
 
                     <TextView
+                        android:id="@+id/tvAodSub"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Set Live Wallpaper"
-                        android:textColor="#3A3A3C"
+                        android:text="AOD: OFF"
+                        android:textColor="#38BDF8"
                         android:textSize="11sp" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
         </LinearLayout>
 
+        <!-- Primary OxygenOS Full-Width White Apply 3D Pill -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnApply3D"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginBottom="12dp"
+            android:text="⚡ Apply 3D Live Wallpaper"
+            android:textColor="#000000"
+            android:textSize="15sp"
+            android:textStyle="bold"
+            app:backgroundTint="#FFFFFF"
+            app:cornerRadius="26dp" />
+
         <!-- Bottom 3-Column Mini Bento Row -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="88dp"
-            android:layout_marginBottom="18dp"
+            android:layout_height="82dp"
+            android:layout_marginBottom="16dp"
             android:orientation="horizontal">
 
             <com.google.android.material.card.MaterialCardView

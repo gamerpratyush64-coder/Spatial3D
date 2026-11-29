@@ -7,7 +7,10 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
@@ -22,9 +25,11 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
+import com.google.android.material.switchmaterial.SwitchMaterial
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -42,6 +47,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var homeProgress: ProgressBar
 
     private lateinit var tvTransitionSub: TextView
+    private lateinit var tvAodSub: TextView
     private lateinit var tvDualModeState: TextView
     private lateinit var recentsEmpty: TextView
     private lateinit var recentsScroll: HorizontalScrollView
@@ -74,7 +80,6 @@ class MainActivity : AppCompatActivity() {
                         lockEmptyHint.visibility = View.GONE
                     }
 
-                    // Reload both previews in case first-time setup auto-mirrored the other screen
                     loadBothPreviews()
                     updateDualModeBadge()
                     refreshRecents()
@@ -152,6 +157,7 @@ class MainActivity : AppCompatActivity() {
         homeProgress = findViewById(R.id.homeProgress)
 
         tvTransitionSub = findViewById(R.id.tvTransitionSub)
+        tvAodSub = findViewById(R.id.tvAodSub)
         tvDualModeState = findViewById(R.id.tvDualModeState)
         recentsEmpty = findViewById(R.id.recentsEmpty)
         recentsScroll = findViewById(R.id.recentsScroll)
@@ -179,8 +185,6 @@ class MainActivity : AppCompatActivity() {
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
 
-        // Two separate preview windows:
-        // Lockscreen window -> tap clock opens Clock Studio, tap bottom pill picks Lock photo
         lockPreviewView.onClockTapped = { openClockStudio() }
         findViewById<TextView>(R.id.btnPickLockPill).setOnClickListener {
             pendingPickTarget = "lock"
@@ -191,7 +195,6 @@ class MainActivity : AppCompatActivity() {
             pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }
 
-        // Homescreen window -> tap preview or bottom pill picks Home photo
         homePreviewView.onClockTapped = {
             pendingPickTarget = "home"
             pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -205,15 +208,12 @@ class MainActivity : AppCompatActivity() {
             pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }
 
-        // Bento Row 1: Clock & Text | Magic Mask (asks Lock or Home, opens full-screen MaskEditorActivity)
         findViewById<MaterialCardView>(R.id.cardClockStudio).setOnClickListener { openClockStudio() }
         findViewById<MaterialCardView>(R.id.cardFixMask).setOnClickListener { showMagicMaskChooser() }
-
-        // Bento Row 2: Transition Studio | Apply 3D
         findViewById<MaterialCardView>(R.id.cardTransition).setOnClickListener { showTransitionDialog() }
-        findViewById<MaterialCardView>(R.id.cardApply3D).setOnClickListener { applyLiveWallpaper() }
+        findViewById<MaterialCardView>(R.id.cardAodStudio).setOnClickListener { showAodDialog() }
+        findViewById<MaterialButton>(R.id.btnApply3D).setOnClickListener { applyLiveWallpaper() }
 
-        // Mini Bento Row 3: Live Video | Dual ON/OFF | Save Theme
         findViewById<MaterialCardView>(R.id.tileLiveVideo).setOnClickListener {
             pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
         }
@@ -236,11 +236,11 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // OnePlus-style scrolling carousel scale
         recentsScroll.viewTreeObserver.addOnScrollChangedListener { updateCarouselScale() }
 
         updateDualModeBadge()
         updateTransitionBadge()
+        updateAodBadge()
         loadBothPreviews()
         refreshRecents()
     }
@@ -250,11 +250,10 @@ class MainActivity : AppCompatActivity() {
         loadBothPreviews()
         updateDualModeBadge()
         updateTransitionBadge()
+        updateAodBadge()
     }
 
-    private fun openClockStudio() {
-        startActivity(Intent(this, ClockStudioActivity::class.java))
-    }
+    private fun openClockStudio() { startActivity(Intent(this, ClockStudioActivity::class.java)) }
 
     private fun showMagicMaskChooser() {
         if (!DepthGenerator.hasAnyWallpaper(this)) {
@@ -266,73 +265,202 @@ class MainActivity : AppCompatActivity() {
             .setTitle("Select Wallpaper for Magic Mask")
             .setItems(options) { _, which ->
                 val target = if (which == 1) "home" else "lock"
-                val intent = Intent(this, MaskEditorActivity::class.java).apply {
-                    putExtra("target", target)
-                }
-                startActivity(intent)
+                startActivity(Intent(this, MaskEditorActivity::class.java).apply { putExtra("target", target) })
             }
             .setNegativeButton("Cancel", null)
             .show()
     }
 
-    private fun showTransitionDialog() {
-        var cfg = TransitionConfig.load(this)
+    private fun showAodDialog() {
+        var cfg = AodConfig.load(this)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(14), dp(20), dp(8))
         }
 
-        val btnImport = MaterialButton(this).apply {
-            text = "+ Import Custom Transition (.json)"
-            textSize = 12f
+        val swEnable = SwitchMaterial(this).apply {
+            text = "Enable Always-On Display (on screen off)"
             setTextColor(Color.WHITE)
-            cornerRadius = dp(12)
+            isChecked = cfg.enabled
+            setOnCheckedChangeListener { _, checked -> cfg = cfg.copy(enabled = checked) }
+        }
+        root.addView(swEnable)
+
+        // Display Style: Clock Face Only vs Full-Screen AOD
+        root.addView(TextView(this).apply {
+            text = "AOD Style"
+            textSize = 12f; setTextColor(Color.parseColor("#A0ABC0")); setPadding(0, dp(10), 0, dp(6))
+        })
+        val modeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val btnClockOnly = MaterialButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(6) }
+            text = "Clock Only"; textSize = 11f; setTextColor(Color.WHITE); cornerRadius = dp(12)
+        }
+        val btnFullScreen = MaterialButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f)
+            text = "Full-Screen AOD"; textSize = 11f; setTextColor(Color.WHITE); cornerRadius = dp(12)
+        }
+        modeRow.addView(btnClockOnly); modeRow.addView(btnFullScreen)
+        root.addView(modeRow)
+
+        // Panel Type: OLED vs LCD (Ultra-Low Brightness)
+        root.addView(TextView(this).apply {
+            text = "Display Panel Compatibility"
+            textSize = 12f; setTextColor(Color.parseColor("#A0ABC0")); setPadding(0, dp(12), 0, dp(6))
+        })
+        val panelRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val btnOled = MaterialButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(6) }
+            text = "OLED (Pixel Shift)"; textSize = 11f; setTextColor(Color.WHITE); cornerRadius = dp(12)
+        }
+        val btnLcd = MaterialButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f)
+            text = "LCD (Low Dim)"; textSize = 11f; setTextColor(Color.WHITE); cornerRadius = dp(12)
+        }
+        panelRow.addView(btnOled); panelRow.addView(btnLcd)
+        root.addView(panelRow)
+
+        // Brightness slider
+        val brightRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(12), 0, dp(4))
+        }
+        val tvBrightLabel = TextView(this).apply {
+            text = "AOD Brightness (LCD uses ultra-low range)"
+            textSize = 11f; setTextColor(Color.parseColor("#A0ABC0"))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val tvBrightVal = TextView(this).apply {
+            text = "${cfg.brightnessPct}%"; textSize = 12f; setTextColor(Color.parseColor("#E8A87C"))
+        }
+        brightRow.addView(tvBrightLabel); brightRow.addView(tvBrightVal)
+        root.addView(brightRow)
+
+        val seekBright = SeekBar(this).apply {
+            max = 99
+            progress = (cfg.brightnessPct - 1).coerceIn(0, 99)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    val pct = p + 1
+                    tvBrightVal.text = "$pct%"
+                    cfg = cfg.copy(brightnessPct = pct)
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        }
+        root.addView(seekBright)
+
+        // Auto-Off Timeout (protects LCD battery)
+        root.addView(TextView(this).apply {
+            text = "Auto-Off Timer"
+            textSize = 12f; setTextColor(Color.parseColor("#A0ABC0")); setPadding(0, dp(10), 0, dp(6))
+        })
+        val timeoutRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val timeoutOpts = listOf(Pair("30s", 30), Pair("60s", 60), Pair("2m", 120), Pair("Always", 0))
+        val timeoutBtns = mutableListOf<Pair<MaterialButton, Int>>()
+        timeoutOpts.forEachIndexed { i, (lbl, sec) ->
+            val b = MaterialButton(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f).apply { if (i < 3) marginEnd = dp(5) }
+                text = lbl; textSize = 11f; setTextColor(Color.WHITE); cornerRadius = dp(10)
+                setPadding(0, 0, 0, 0)
+            }
+            timeoutRow.addView(b)
+            timeoutBtns.add(Pair(b, sec))
+        }
+        root.addView(timeoutRow)
+
+        fun syncButtons() {
+            val active = ColorStateList.valueOf(Color.parseColor("#E8A87C"))
+            val blue = ColorStateList.valueOf(Color.parseColor("#0284C7"))
+            val off = ColorStateList.valueOf(Color.parseColor("#2C2C2E"))
+            btnClockOnly.backgroundTintList = if (!cfg.fullScreen) active else off
+            btnFullScreen.backgroundTintList = if (cfg.fullScreen) active else off
+            btnOled.backgroundTintList = if (cfg.panelMode == 0) blue else off
+            btnLcd.backgroundTintList = if (cfg.panelMode == 1) blue else off
+            timeoutBtns.forEach { (b, sec) -> b.backgroundTintList = if (cfg.timeoutSec == sec) active else off }
+        }
+
+        btnClockOnly.setOnClickListener { cfg = cfg.copy(fullScreen = false); syncButtons() }
+        btnFullScreen.setOnClickListener { cfg = cfg.copy(fullScreen = true); syncButtons() }
+        btnOled.setOnClickListener { cfg = cfg.copy(panelMode = 0); syncButtons() }
+        btnLcd.setOnClickListener {
+            cfg = cfg.copy(panelMode = 1, brightnessPct = cfg.brightnessPct.coerceAtMost(15))
+            seekBright.progress = (cfg.brightnessPct - 1).coerceIn(0, 99)
+            tvBrightVal.text = "${cfg.brightnessPct}%"
+            syncButtons()
+        }
+        timeoutBtns.forEach { (b, sec) -> b.setOnClickListener { cfg = cfg.copy(timeoutSec = sec); syncButtons() } }
+        syncButtons()
+
+        AlertDialog.Builder(this)
+            .setTitle("Always-On Display (OLED & LCD)")
+            .setView(root)
+            .setPositiveButton("Save AOD") { _, _ ->
+                AodConfig.save(this, cfg)
+                updateAodBadge()
+                applyAodServiceState(cfg)
+            }
+            .setNeutralButton("Preview Now") { _, _ ->
+                AodConfig.save(this, cfg)
+                updateAodBadge()
+                startActivity(Intent(this, AodActivity::class.java))
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun applyAodServiceState(cfg: AodConfig) {
+        val svcIntent = Intent(this, AodService::class.java)
+        if (cfg.enabled) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+                Toast.makeText(this, "Grant 'Display over other apps' so AOD opens on screen off", Toast.LENGTH_LONG).show()
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            }
+            try {
+                ContextCompat.startForegroundService(this, svcIntent)
+                Toast.makeText(this, "AOD Enabled (${AodConfig.summary(this)})", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Toast.makeText(this, "AOD Saved (tap Preview to test): ${e.message}", Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            stopService(svcIntent)
+            Toast.makeText(this, "AOD Disabled", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showTransitionDialog() {
+        var cfg = TransitionConfig.load(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(14), dp(20), dp(8))
+        }
+        val btnImport = MaterialButton(this).apply {
+            text = "+ Import Custom Transition (.json)"; textSize = 12f; setTextColor(Color.WHITE); cornerRadius = dp(12)
             backgroundTintList = ColorStateList.valueOf(Color.parseColor("#2A1B3D"))
             setOnClickListener { pickTransitionJson.launch(arrayOf("application/json", "text/plain", "*/*")) }
         }
         root.addView(btnImport)
-
-        val styleTitle = TextView(this).apply {
+        root.addView(TextView(this).apply {
             text = "Lock → Home Animation Style (Hold custom to delete)"
-            textSize = 12f
-            setTextColor(Color.parseColor("#A0ABC0"))
-            setPadding(0, dp(12), 0, dp(6))
-        }
-        root.addView(styleTitle)
-
+            textSize = 12f; setTextColor(Color.parseColor("#A0ABC0")); setPadding(0, dp(12), 0, dp(6))
+        })
         val scroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         val chipRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        scroll.addView(chipRow)
-        root.addView(scroll)
+        scroll.addView(chipRow); root.addView(scroll)
 
-        val speedRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(14), 0, dp(4))
-        }
-        val tvSpeedLabel = TextView(this).apply {
-            text = "Animation Speed (Duration)"
-            textSize = 12f
-            setTextColor(Color.parseColor("#A0ABC0"))
+        val speedRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(14), 0, dp(4)) }
+        val tvSpeedVal = TextView(this).apply { text = "${cfg.durationMs} ms"; textSize = 12f; setTextColor(Color.parseColor("#E8A87C")) }
+        speedRow.addView(TextView(this).apply {
+            text = "Animation Speed (Duration)"; textSize = 12f; setTextColor(Color.parseColor("#A0ABC0"))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val tvSpeedVal = TextView(this).apply {
-            text = "${cfg.durationMs} ms"
-            textSize = 12f
-            setTextColor(Color.parseColor("#E8A87C"))
-        }
-        speedRow.addView(tvSpeedLabel)
-        speedRow.addView(tvSpeedVal)
-        root.addView(speedRow)
+        })
+        speedRow.addView(tvSpeedVal); root.addView(speedRow)
 
         val speedSeek = SeekBar(this).apply {
-            max = 140 // maps 200ms .. 1600ms in 10ms steps
-            progress = ((cfg.durationMs - 200) / 10).coerceIn(0, 140)
+            max = 140; progress = ((cfg.durationMs - 200) / 10).coerceIn(0, 140)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                    val ms = 200 + p * 10
-                    tvSpeedVal.text = "$ms ms"
-                    cfg = cfg.copy(durationMs = ms)
+                    val ms = 200 + p * 10; tvSpeedVal.text = "$ms ms"; cfg = cfg.copy(durationMs = ms)
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {}
                 override fun onStopTrackingTouch(sb: SeekBar?) {}
@@ -344,52 +472,30 @@ class MainActivity : AppCompatActivity() {
             chipRow.removeAllViews()
             for (spec in TransitionConfig.listCustom(this)) {
                 val selected = cfg.customId == spec.id
-                val b = MaterialButton(this).apply {
+                chipRow.addView(MaterialButton(this).apply {
                     layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(38)).apply { marginEnd = dp(8) }
-                    text = "★ ${spec.name}"
-                    textSize = 11f
-                    setTextColor(Color.WHITE)
-                    cornerRadius = dp(12)
+                    text = "★ ${spec.name}"; textSize = 11f; setTextColor(Color.WHITE); cornerRadius = dp(12)
                     backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (selected) "#9333EA" else "#2C2C2E"))
                     setOnClickListener {
-                        cfg = cfg.copy(
-                            mode = spec.baseMode,
-                            customId = spec.id,
-                            zoomAmount = spec.zoomAmount,
-                            slideX = spec.slideX,
-                            slideY = spec.slideY,
-                            blurStrength = spec.blurStrength,
-                            durationMs = spec.durationMs
-                        )
-                        speedSeek.progress = ((cfg.durationMs - 200) / 10).coerceIn(0, 140)
-                        tvSpeedVal.text = "${cfg.durationMs} ms"
+                        cfg = cfg.copy(mode = spec.baseMode, customId = spec.id, zoomAmount = spec.zoomAmount, slideX = spec.slideX, slideY = spec.slideY, blurStrength = spec.blurStrength, durationMs = spec.durationMs)
+                        speedSeek.progress = ((cfg.durationMs - 200) / 10).coerceIn(0, 140); tvSpeedVal.text = "${cfg.durationMs} ms"
                         rebuildChips()
                     }
                     setOnLongClickListener {
                         TransitionConfig.deleteCustom(this@MainActivity, spec.id)
                         if (cfg.customId == spec.id) cfg = cfg.copy(customId = null)
-                        rebuildChips()
-                        Toast.makeText(this@MainActivity, "Deleted ${spec.name}", Toast.LENGTH_SHORT).show()
-                        true
+                        rebuildChips(); Toast.makeText(this@MainActivity, "Deleted ${spec.name}", Toast.LENGTH_SHORT).show(); true
                     }
-                }
-                chipRow.addView(b)
+                })
             }
             TransitionConfig.BUILTIN_NAMES.forEachIndexed { idx, name ->
                 val selected = cfg.customId == null && cfg.mode == idx
-                val b = MaterialButton(this).apply {
+                chipRow.addView(MaterialButton(this).apply {
                     layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(38)).apply { marginEnd = dp(8) }
-                    text = name
-                    textSize = 11f
-                    setTextColor(Color.WHITE)
-                    cornerRadius = dp(12)
+                    text = name; textSize = 11f; setTextColor(Color.WHITE); cornerRadius = dp(12)
                     backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (selected) "#E8A87C" else "#2C2C2E"))
-                    setOnClickListener {
-                        cfg = cfg.copy(mode = idx, customId = null, zoomAmount = 0.22f, slideX = 0f, slideY = 0f, blurStrength = 0.3f)
-                        rebuildChips()
-                    }
-                }
-                chipRow.addView(b)
+                    setOnClickListener { cfg = cfg.copy(mode = idx, customId = null, zoomAmount = 0.22f, slideX = 0f, slideY = 0f, blurStrength = 0.3f); rebuildChips() }
+                })
             }
         }
         rebuildChips()
@@ -398,12 +504,10 @@ class MainActivity : AppCompatActivity() {
             .setTitle("Lock → Home Transition")
             .setView(root)
             .setPositiveButton("Save Transition") { _, _ ->
-                TransitionConfig.save(this, cfg)
-                updateTransitionBadge()
+                TransitionConfig.save(this, cfg); updateTransitionBadge()
                 Toast.makeText(this, "Transition saved (${cfg.durationMs}ms)", Toast.LENGTH_SHORT).show()
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+            .setNegativeButton("Cancel", null).show()
     }
 
     private fun applyLiveWallpaper() {
@@ -413,18 +517,12 @@ class MainActivity : AppCompatActivity() {
         }
         try {
             val intent = Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).apply {
-                putExtra(
-                    WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
-                    ComponentName(this@MainActivity, SpatialWallpaperService::class.java)
-                )
+                putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, ComponentName(this@MainActivity, SpatialWallpaperService::class.java))
             }
             startActivity(intent)
         } catch (_: Exception) {
-            try {
-                startActivity(Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER))
-            } catch (e: Exception) {
-                Toast.makeText(this, "Could not open Wallpaper Picker: ${e.message}", Toast.LENGTH_LONG).show()
-            }
+            try { startActivity(Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER)) }
+            catch (e: Exception) { Toast.makeText(this, "Could not open Wallpaper Picker: ${e.message}", Toast.LENGTH_LONG).show() }
         }
     }
 
@@ -435,18 +533,14 @@ class MainActivity : AppCompatActivity() {
                 lockPreviewView.setImageAndMask(lock.first, lock.second)
                 lockPreviewView.clockPreviewConfig = ClockConfig.load(this@MainActivity)
                 lockEmptyHint.visibility = View.GONE
-            } else {
-                lockEmptyHint.visibility = View.VISIBLE
-            }
+            } else lockEmptyHint.visibility = View.VISIBLE
 
             val home = DepthGenerator.loadActivePreview(this@MainActivity, "home")
             if (home != null) {
                 homePreviewView.setImageAndMask(home.first, home.second)
                 homePreviewView.clockPreviewConfig = ClockConfig().copy(enabled = false, customText = "")
                 homeEmptyHint.visibility = View.GONE
-            } else {
-                homeEmptyHint.visibility = View.VISIBLE
-            }
+            } else homeEmptyHint.visibility = View.VISIBLE
         }
     }
 
@@ -457,14 +551,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateTransitionBadge() {
         val cfg = TransitionConfig.load(this)
-        val label = TransitionConfig.getActiveLabel(this)
-        tvTransitionSub.text = "$label • ${cfg.durationMs}ms"
+        tvTransitionSub.text = "${TransitionConfig.getActiveLabel(this)} • ${cfg.durationMs}ms"
+    }
+
+    private fun updateAodBadge() {
+        tvAodSub.text = AodConfig.summary(this)
     }
 
     private fun refreshRecents() {
         val items = DepthGenerator.listThemePackages(this)
         val activeId = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).getString("active_theme_id", null)
-
         recentsContainer.removeAllViews()
         recentsEmpty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
 
@@ -477,69 +573,49 @@ class MainActivity : AppCompatActivity() {
                 strokeColor = Color.parseColor(if (isActive) "#E8A87C" else "#2C2C2E")
                 setCardBackgroundColor(Color.parseColor("#161618"))
             }
-
             val frame = FrameLayout(this)
             val splitRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
             }
-
             val lockImg = ImageView(this).apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 item.lockThumb?.let { setImageBitmap(BitmapFactory.decodeFile(it.absolutePath)) }
             }
             splitRow.addView(lockImg)
-
             if (item.homeThumb != null) {
-                val divider = View(this).apply {
+                splitRow.addView(View(this).apply {
                     layoutParams = LinearLayout.LayoutParams(dp(1), LinearLayout.LayoutParams.MATCH_PARENT)
                     setBackgroundColor(Color.parseColor("#66000000"))
-                }
-                val homeImg = ImageView(this).apply {
+                })
+                splitRow.addView(ImageView(this).apply {
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
                     scaleType = ImageView.ScaleType.CENTER_CROP
                     setImageBitmap(BitmapFactory.decodeFile(item.homeThumb.absolutePath))
-                }
-                splitRow.addView(divider)
-                splitRow.addView(homeImg)
+                })
             }
-
             frame.addView(splitRow)
-
-            val badge = TextView(this).apply {
-                text = if (item.isDual) "LOCK | HOME" else "THEME"
-                textSize = 9f
-                setTextColor(Color.WHITE)
-                setBackgroundColor(Color.parseColor("#AA000000"))
-                setPadding(dp(8), dp(3), dp(8), dp(3))
-                layoutParams = FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                ).apply { bottomMargin = dp(8) }
-            }
-            frame.addView(badge)
+            frame.addView(TextView(this).apply {
+                text = if (item.isDual) "LOCK | HOME" else "THEME"; textSize = 9f; setTextColor(Color.WHITE)
+                setBackgroundColor(Color.parseColor("#AA000000")); setPadding(dp(8), dp(3), dp(8), dp(3))
+                layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(8) }
+            })
             card.addView(frame)
-
             card.setOnClickListener {
                 lockProgress.visibility = View.VISIBLE
                 lifecycleScope.launch {
                     val ok = DepthGenerator.applyThemePackage(this@MainActivity, item.id)
                     lockProgress.visibility = View.GONE
                     if (ok) {
-                        loadBothPreviews()
-                        updateDualModeBadge()
-                        refreshRecents()
+                        loadBothPreviews(); updateDualModeBadge(); refreshRecents()
                         Toast.makeText(this@MainActivity, "Theme Package Loaded (Lock + Home)!", Toast.LENGTH_SHORT).show()
                     }
                 }
             }
             card.setOnLongClickListener {
-                DepthGenerator.deleteThemePackage(this, item.id)
-                refreshRecents()
-                Toast.makeText(this, "Theme Package deleted", Toast.LENGTH_SHORT).show()
-                true
+                DepthGenerator.deleteThemePackage(this, item.id); refreshRecents()
+                Toast.makeText(this, "Theme Package deleted", Toast.LENGTH_SHORT).show(); true
             }
             recentsContainer.addView(card)
         }
@@ -556,9 +632,7 @@ class MainActivity : AppCompatActivity() {
             val dist = abs(centerX - childCenter) / (scrollW * 0.65f)
             val factor = (1f - dist.coerceIn(0f, 1f))
             val scale = 0.88f + factor * 0.12f
-            child.scaleX = scale
-            child.scaleY = scale
-            child.alpha = 0.68f + factor * 0.32f
+            child.scaleX = scale; child.scaleY = scale; child.alpha = 0.68f + factor * 0.32f
         }
     }
 

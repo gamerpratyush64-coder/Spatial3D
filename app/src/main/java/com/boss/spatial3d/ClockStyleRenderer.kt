@@ -9,6 +9,8 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.net.Uri
@@ -39,7 +41,7 @@ data class CustomClockSpec(
 
 data class ClockConfig(
     val enabled: Boolean = true,
-    val style: Int = 0,
+    val style: Int = 7, // Default showcases Gotham Inline, or user's saved style
     val customClockId: String? = null,
     val customFontPath: String? = null,
     val stacked: Boolean = false,
@@ -57,7 +59,6 @@ data class ClockConfig(
     val showBattery: Boolean = true,
     val showAlarm: Boolean = true,
     val showWeekday: Boolean = true,
-    // v3.3 Custom Depth Text (free X/Y, 2-finger pinch size, 8 font styles)
     val customText: String = "",
     val customTextSize: Float = 1.0f,
     val customTextX: Float = 0.50f,
@@ -136,7 +137,7 @@ object ClockStyleRenderer {
         "Cyber HUD",
         "Radial Analog",
         "Stencil Tech",
-        "Inline Triple",
+        "Gotham Inline",
         "Ultra Tall",
         "Tall Fade",
         "Mirror Reflect",
@@ -278,12 +279,12 @@ object ClockStyleRenderer {
         context: Context? = null
     ) {
         val baseColor = if (config.autoColor) Color.parseColor("#F8FAFC") else config.colorInt
-        val primaryColor = applyAlpha(baseColor, 242)
+        val primaryColor = applyAlpha(baseColor, 248)
         val secondaryColor = if (config.dualTone) {
             when (baseColor) {
-                Color.WHITE, Color.parseColor("#F8FAFC") -> Color.argb(175, 195, 205, 220)
+                Color.WHITE, Color.parseColor("#F8FAFC") -> Color.argb(180, 195, 205, 220)
                 Color.parseColor("#111318") -> Color.argb(165, 65, 75, 92)
-                else -> applyAlpha(baseColor, 165)
+                else -> applyAlpha(baseColor, 170)
             }
         } else primaryColor
 
@@ -304,7 +305,7 @@ object ClockStyleRenderer {
         val cy = height * config.yPos.coerceIn(0.10f, 0.90f)
 
         val infoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = applyAlpha(baseColor, 220)
+            color = applyAlpha(baseColor, 225)
             this.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             textAlign = Paint.Align.CENTER
             textSize = width * 0.039f * config.sizeFactor.coerceIn(0.75f, 1.25f)
@@ -327,13 +328,155 @@ object ClockStyleRenderer {
             4 -> drawCyberHud(canvas, width, cx, cy, hh, mm, infoStr, config, typeface, primaryColor, infoPaint)
             5 -> drawRadialAnalog(canvas, width, cx, cy, now, infoStr, config, primaryColor, secondaryColor, infoPaint)
             6 -> drawStencilTech(canvas, width, cx, cy, hh, mm, infoStr, config, primaryColor, secondaryColor, infoPaint)
-            7 -> drawInlineTriple(canvas, width, cx, cy, hh, mm, ss, infoStr, config, primaryColor, secondaryColor, infoPaint)
+            7 -> drawGothamInline(canvas, width, cx, cy, hh, mm, ss, infoStr, config, primaryColor, infoPaint)
             8 -> drawUltraTall(canvas, width, cx, cy, hh, mm, infoStr, config, typeface, primaryColor, secondaryColor, infoPaint)
             9 -> drawTallFade(canvas, width, cx, cy, hh, mm, infoStr, config, typeface, baseColor, infoPaint)
             10 -> drawMirrorReflect(canvas, width, cx, cy, hh, mm, infoStr, config, typeface, primaryColor, infoPaint)
             11 -> drawHairlineTall(canvas, width, cx, cy, hh, mm, infoStr, config, primaryColor, secondaryColor, infoPaint)
             12 -> drawTripleSide(canvas, width, cx, cy, hh, mm, ss, infoStr, config, typeface, primaryColor, secondaryColor, infoPaint)
         }
+    }
+
+    // 7: GOTHAM INLINE — Exact double-stripe transparent-groove retro geometric vector font (11 / 22 / 4x)
+    private fun drawGothamInline(
+        canvas: Canvas, w: Int, cx: Float, cy: Float,
+        hh: String, mm: String, ss: String, info: String,
+        cfg: ClockConfig, c1: Int, infoPaint: Paint
+    ) {
+        val digitW = w * 0.255f * cfg.sizeFactor
+        val digitH = digitW * 1.06f
+        val colGap = digitW * 0.22f
+        val rowGap = digitH * 0.24f
+
+        val totalW = digitW * 2f + colGap
+        val totalH = digitH * 3f + rowGap * 2f
+        val startX = cx - totalW * 0.5f
+        val startY = cy - totalH * 0.5f
+
+        val outerStroke = digitW * 0.245f
+        val innerCut = digitW * 0.088f
+
+        val outerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = c1
+            style = Paint.Style.STROKE
+            strokeWidth = outerStroke
+            strokeCap = Paint.Cap.SQUARE
+            strokeJoin = Paint.Join.MITER
+        }
+        val clearPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.TRANSPARENT
+            style = Paint.Style.STROKE
+            strokeWidth = innerCut
+            strokeCap = Paint.Cap.SQUARE
+            strokeJoin = Paint.Join.MITER
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+        }
+        val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = c1
+            style = Paint.Style.FILL
+        }
+
+        // Draw on an isolated layer so PorterDuff.Mode.CLEAR punches true transparent grooves inside each digit
+        val pad = outerStroke * 1.2f
+        val saveId = canvas.saveLayer(
+            startX - pad, startY - pad,
+            startX + totalW + pad, startY + totalH + pad,
+            null
+        )
+
+        val rows = listOf(hh, mm, ss)
+        rows.forEachIndexed { rIdx, pair ->
+            val ry = startY + rIdx * (digitH + rowGap)
+            for (cIdx in 0..1) {
+                val ch = pair.getOrNull(cIdx) ?: '0'
+                val rx = startX + cIdx * (digitW + colGap)
+                val path = buildGothamDigitPath(ch, rx, ry, digitW, digitH)
+                canvas.drawPath(path, outerPaint)
+                canvas.drawPath(path, clearPaint)
+
+                // Crisp double-bar bottom accent line under each digit (matches poster base bar)
+                val barY = ry + digitH + outerStroke * 0.34f
+                val barH = outerStroke * 0.24f
+                canvas.drawRect(rx, barY, rx + digitW, barY + barH, barPaint)
+            }
+        }
+        canvas.restoreToCount(saveId)
+
+        // Wide-tracked bold uppercase date header right above the top row (e.g. THU. NOV 19)
+        if (info.isNotEmpty()) {
+            val gothamDatePaint = Paint(infoPaint).apply {
+                typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+                textSize = (w * 0.036f * cfg.sizeFactor).coerceIn(18f, w * 0.055f)
+                letterSpacing = 0.16f
+            }
+            val cleanInfo = info.replace(",", ".")
+            when (cfg.datePos) {
+                0 -> canvas.drawText(cleanInfo, cx, startY - outerStroke * 0.95f, gothamDatePaint)
+                1 -> canvas.drawText(cleanInfo, cx, startY + totalH + outerStroke * 1.85f, gothamDatePaint)
+            }
+        }
+    }
+
+    private fun buildGothamDigitPath(ch: Char, x: Float, y: Float, w: Float, h: Float): Path {
+        val p = Path()
+        val l = x + w * 0.12f
+        val r = x + w * 0.88f
+        val t = y + h * 0.10f
+        val m = y + h * 0.50f
+        val b = y + h * 0.88f
+        val cx = x + w * 0.52f
+
+        when (ch) {
+            '0' -> {
+                p.moveTo(l, t); p.lineTo(r, t); p.lineTo(r, b); p.lineTo(l, b); p.close()
+            }
+            '1' -> {
+                // Retro serif-top + wide flat base '1' matching 7178_2.png
+                p.moveTo(l + w * 0.08f, t + h * 0.10f)
+                p.lineTo(cx, t)
+                p.lineTo(cx, b)
+                p.moveTo(l, b)
+                p.lineTo(r, b)
+            }
+            '2' -> {
+                // Wide squared-block '2' matching 7178_2.png
+                p.moveTo(l, t + h * 0.08f)
+                p.lineTo(l, t)
+                p.lineTo(r, t)
+                p.lineTo(r, m)
+                p.lineTo(l, m)
+                p.lineTo(l, b)
+                p.lineTo(r, b)
+            }
+            '3' -> {
+                p.moveTo(l, t); p.lineTo(r, t); p.lineTo(r, b); p.lineTo(l, b)
+                p.moveTo(l + w * 0.16f, m); p.lineTo(r, m)
+            }
+            '4' -> {
+                // Sharp angular '4' matching 7178_2.png
+                p.moveTo(r - w * 0.12f, b)
+                p.lineTo(r - w * 0.12f, t)
+                p.lineTo(l, m + h * 0.08f)
+                p.lineTo(r, m + h * 0.08f)
+            }
+            '5' -> {
+                p.moveTo(r, t); p.lineTo(l, t); p.lineTo(l, m); p.lineTo(r, m); p.lineTo(r, b); p.lineTo(l, b)
+            }
+            '6' -> {
+                p.moveTo(r, t); p.lineTo(l, t); p.lineTo(l, b); p.lineTo(r, b); p.lineTo(r, m); p.lineTo(l, m)
+            }
+            '7' -> {
+                p.moveTo(l, t); p.lineTo(r, t); p.lineTo(cx - w * 0.08f, b)
+            }
+            '8' -> {
+                p.moveTo(l, t); p.lineTo(r, t); p.lineTo(r, b); p.lineTo(l, b); p.close()
+                p.moveTo(l, m); p.lineTo(r, m)
+            }
+            '9' -> {
+                p.moveTo(l, b); p.lineTo(r, b); p.lineTo(r, t); p.lineTo(l, t); p.lineTo(l, m); p.lineTo(r, m)
+            }
+        }
+        return p
     }
 
     private fun drawFluxCustomText(
@@ -591,14 +734,6 @@ object ClockStyleRenderer {
             canvas.save(); canvas.scale(1.05f, 0.95f, cx, cy); canvas.drawText("$hh:$mm", cx, base, p1); canvas.restore()
             drawInfoAt(canvas, cx, cy, p1.textSize * 0.62f, info, cfg.datePos, infoPaint)
         }
-    }
-
-    private fun drawInlineTriple(canvas: Canvas, w: Int, cx: Float, cy: Float, hh: String, mm: String, ss: String, info: String, cfg: ClockConfig, c1: Int, c2: Int, infoPaint: Paint) {
-        val outerP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = c1; typeface = Typeface.create("sans-serif-black", Typeface.BOLD); textAlign = Paint.Align.CENTER; textSize = w * 0.30f * cfg.sizeFactor; style = Paint.Style.FILL; letterSpacing = 0.04f }
-        val innerStrokeP = Paint(outerP).apply { color = Color.argb(190, 15, 18, 26); style = Paint.Style.STROKE; strokeWidth = w * 0.008f * cfg.sizeFactor }
-        val step = outerP.textSize * 0.88f
-        for ((txt, y) in listOf(Pair(hh, cy - step * 0.65f), Pair(mm, cy + step * 0.32f), Pair(ss, cy + step * 1.29f))) { canvas.drawText(txt, cx, y, outerP); canvas.drawText(txt, cx, y, innerStrokeP) }
-        drawInfoAt(canvas, cx, cy, step * 1.55f, info, cfg.datePos, infoPaint)
     }
 
     private fun drawUltraTall(canvas: Canvas, w: Int, cx: Float, cy: Float, hh: String, mm: String, info: String, cfg: ClockConfig, tf: Typeface, c1: Int, c2: Int, infoPaint: Paint) {
