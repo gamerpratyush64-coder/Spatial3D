@@ -126,9 +126,18 @@ class MaskEditorActivity : AppCompatActivity() {
         }
     }
 
-    private fun stylePill(btn: MaterialButton, selected: Boolean, activeBgHex: String = "#D0BCFF", activeTxtHex: String = "#381E72") {
-        btn.backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (selected) activeBgHex else "#2B2930"))
-        btn.setTextColor(Color.parseColor(if (selected) activeTxtHex else "#E6E1E5"))
+    override fun onResume() {
+        super.onResume()
+        AppThemeConfig.applyToActivity(this)
+        updateEditorButtons()
+    }
+
+    private fun stylePill(btn: MaterialButton, selected: Boolean, activeBgHex: String? = null, activeTxtHex: String? = null) {
+        val pal = AppThemeConfig.getPalette(this)
+        val bg = if (selected) (if (activeBgHex != null) Color.parseColor(activeBgHex) else pal.accent) else Color.parseColor("#2B2930")
+        val fg = if (selected) (if (activeTxtHex != null) Color.parseColor(activeTxtHex) else pal.onAccent) else Color.parseColor("#E6E1E5")
+        btn.backgroundTintList = ColorStateList.valueOf(bg)
+        btn.setTextColor(fg)
     }
 
     private fun updateEditorButtons() {

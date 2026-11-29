@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Matrix
+import androidx.exifinterface.media.ExifInterface
 import android.net.Uri
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
@@ -294,6 +296,57 @@ object DepthGenerator {
         Pair(aiMask, android.graphics.Rect(x0, y0, x1, y1))
     }
 
+
+    /**
+     * Rotates the saved photo, depth mask, and inpainted background 90° clockwise for Lock or Home.
+     */
+    suspend fun rotateWallpaper90(context: Context, target: String = "lock"): Pair<Bitmap, Bitmap>? =
+        withContext(Dispatchers.IO) {
+            val pfx = prefixFor(target)
+            val pFile = File(context.filesDir, "${pfx}photo.png")
+            val dFile = File(context.filesDir, "${pfx}depth.png")
+            val bFile = File(context.filesDir, "${pfx}bg.png")
+            if (!pFile.exists()) return@withContext null
+
+            val opts = BitmapFactory.Options().apply { inScaled = false; inPreferredConfig = Bitmap.Config.ARGB_8888 }
+            val mat = Matrix().apply { postRotate(90f) }
+
+            fun rotateFile(file: File): Bitmap? {
+                if (!file.exists()) return null
+                val src = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return null
+                val rot = Bitmap.createBitmap(src, 0, 0, src.width, src.height, mat, true)
+                if (rot !== src) src.recycle()
+                saveBitmap(rot, file)
+                return rot
+            }
+
+            val rotP = rotateFile(pFile) ?: return@withContext null
+            val rotD = rotateFile(dFile)
+            val rotB = rotateFile(bFile)
+            rotB?.recycle()
+
+            val activeId = context.getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
+                .getString("active_theme_id", null)
+            if (activeId != null) {
+                val themeDir = File(getRecentsRoot(context), activeId)
+                if (themeDir.exists()) {
+                    val tPrefix = if (target == "home") "home_" else "lock_"
+                    pFile.copyTo(File(themeDir, "${tPrefix}photo.png"), overwrite = true)
+                    if (dFile.exists()) dFile.copyTo(File(themeDir, "${tPrefix}depth.png"), overwrite = true)
+                    if (bFile.exists()) bFile.copyTo(File(themeDir, "${tPrefix}bg.png"), overwrite = true)
+                    decodePreview(pFile, 360)?.let { thumb ->
+                        saveThumb(thumb, File(themeDir, "${tPrefix}thumb.jpg"))
+                        thumb.recycle()
+                    }
+                }
+            }
+
+            val prevP = makePreviewCopy(rotP)
+            val prevD = if (rotD != null) makePreviewCopy(rotD) else makePreviewCopy(rotP)
+            rotP.recycle(); rotD?.recycle()
+            Pair(prevP, prevD)
+        }
+
     private fun getRecentsRoot(context: Context): File = File(context.filesDir, "recents").apply { mkdirs() }
 
     private fun pruneOldRecents(context: Context) {
@@ -345,12 +398,44 @@ object DepthGenerator {
             copy
         } else decoded
 
-        val scale = min(1f, maxDim.toFloat() / max(bmp.width, bmp.height))
+        // Auto-apply EXIF orientation so camera & gallery photos never load rotated 90°
+        val upright = applyExifOrientation(context, uri, bmp)
+
+        val scale = min(1f, maxDim.toFloat() / max(upright.width, upright.height))
         return if (scale < 0.999f) {
-            val scaled = Bitmap.createScaledBitmap(bmp, max(1, (bmp.width * scale).toInt()), max(1, (bmp.height * scale).toInt()), true)
-            if (scaled !== bmp) bmp.recycle()
+            val scaled = Bitmap.createScaledBitmap(upright, max(1, (upright.width * scale).toInt()), max(1, (upright.height * scale).toInt()), true)
+            if (scaled !== upright) upright.recycle()
             scaled
-        } else bmp
+        } else upright
+    }
+
+    private fun applyExifOrientation(context: Context, uri: Uri, src: Bitmap): Bitmap {
+        val orientation = try {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                ExifInterface(stream).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+            } ?: ExifInterface.ORIENTATION_NORMAL
+        } catch (_: Exception) {
+            ExifInterface.ORIENTATION_NORMAL
+        }
+
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> { matrix.postRotate(90f); matrix.postScale(-1f, 1f) }
+            ExifInterface.ORIENTATION_TRANSVERSE -> { matrix.postRotate(270f); matrix.postScale(-1f, 1f) }
+            else -> return src
+        }
+        return try {
+            val rotated = Bitmap.createBitmap(src, 0, 0, src.width, src.height, matrix, true)
+            if (rotated !== src) src.recycle()
+            rotated
+        } catch (_: Exception) {
+            src
+        }
     }
 
     // Universal ML Kit Subject Segmentation:

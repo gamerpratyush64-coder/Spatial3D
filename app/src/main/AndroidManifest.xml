@@ -23,7 +23,7 @@
 
         <meta-data
             android:name="spatial3d_version"
-            android:value="v4.2" />
+            android:value="v4.3" />
 
         <activity
             android:name=".MainActivity"
@@ -63,7 +63,7 @@
         <service
             android:name=".SpatialWallpaperService"
             android:exported="true"
-            android:label="Spatial3D v4.2 Live Wallpaper"
+            android:label="Spatial3D v4.3 Live Wallpaper"
             android:permission="android.permission.BIND_WALLPAPER">
             <intent-filter>
                 <action android:name="android.service.wallpaper.WallpaperService" />

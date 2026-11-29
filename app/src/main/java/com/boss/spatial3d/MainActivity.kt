@@ -18,6 +18,7 @@ import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -210,6 +211,8 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<MaterialCardView>(R.id.btnSettingsTag).setOnClickListener { showEngineSettingsDialog() }
         findViewById<TextView>(R.id.btnHomeTextPill).setOnClickListener { openHomeTextStudio() }
+        findViewById<TextView>(R.id.btnRotateLockPill).setOnClickListener { rotateWallpaper90("lock") }
+        findViewById<TextView>(R.id.btnRotateHomePill).setOnClickListener { rotateWallpaper90("home") }
         findViewById<MaterialCardView>(R.id.btnInfoTag).setOnClickListener { showChangelogDialog() }
         findViewById<MaterialCardView>(R.id.cardClockStudio).setOnClickListener { openClockStudio() }
         findViewById<MaterialCardView>(R.id.cardFixMask).setOnClickListener { showMagicMaskChooser() }
@@ -251,6 +254,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        AppThemeConfig.applyToActivity(this)
         loadBothPreviews()
         updateDualModeBadge()
         updateTransitionBadge()
@@ -267,10 +271,16 @@ class MainActivity : AppCompatActivity() {
 
         val infoText = TextView(this).apply {
             text = """
-                Spatial3D • Version 4.2
+                Spatial3D • Version 4.3
                 Engine: OpenGL ES 2.0 + ONNX Neural AI (RMBG-1.4 & MI-GAN)
 
-                ━━ v4.2 (Current) ━━
+                ━━ v4.3 (Current) ━━
+                • Added separate individual X, Y, and Z axis ↺ reset buttons (for both Clock and Custom Text)
+                • Added App Theme Accent Color picker (8 Material You palettes) + Button Scale & Text Scale (85%–125%) in 🧠 AI & Engine Settings
+                • Fixed 90° sideways photo import bug via automatic EXIF upright orientation + added 1-tap ↻ 90° manual rotate pills on Lock & Home cards
+                • Added Force Remove Native OS Clock (1-tap Root su force-hide & restore + 1-tap ADB/Shizuku command copy)
+
+                ━━ v4.2 ━━
                 • Crisp AI Magic Eraser: MI-GAN now runs on a tight subject ROI crop (~2–3× sharper) with unsharp detail & local film grain matching to eliminate blurry AI patches
                 • Added 5 new flagship Clock Faces (18 total): 3D Extrude, Neon Cyber, Kinetic Split, Swiss Bold, Glass Pill
                 • Added 4 new Lock → Home GPU Transitions (10 total): 3D Flip, Vortex Twist, Pixel Dissolve, Glitch RGB
@@ -376,6 +386,28 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+
+
+    private fun rotateWallpaper90(target: String) {
+        val pb = if (target == "home") homeProgress else lockProgress
+        pb.visibility = View.VISIBLE
+        lifecycleScope.launch {
+            try {
+                val res = DepthGenerator.rotateWallpaper90(this@MainActivity, target)
+                if (res != null) {
+                    loadBothPreviews()
+                    refreshRecents()
+                    Toast.makeText(this@MainActivity, "Rotated 90°!", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this@MainActivity, "Pick a wallpaper first", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(this@MainActivity, "Rotate failed: ${e.message}", Toast.LENGTH_SHORT).show()
+            } finally {
+                pb.visibility = View.GONE
+            }
+        }
+    }
 
     private fun openHomeTextStudio() {
         startActivity(Intent(this, ClockStudioActivity::class.java).apply {
@@ -605,6 +637,86 @@ class MainActivity : AppCompatActivity() {
 
         val rmbgOk = OnnxAiEngine.isRmbgReady(this)
         val miganOk = OnnxAiEngine.isMiganReady(this)
+        // --- App Theme Color + Button Scale + Text Scale ---
+        var chosenThemeIdx = AppThemeConfig.getPaletteIndex(this)
+        var chosenBtnScale = AppThemeConfig.getButtonScale(this)
+        var chosenTxtScale = AppThemeConfig.getTextScale(this)
+
+        root.addView(TextView(this).apply {
+            text = "App Theme Accent Color"
+            textSize = 12f; setTextColor(Color.parseColor("#CAC4D0")); setPadding(0, dp(14), 0, dp(6))
+        })
+
+        val themeScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        val themeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        themeScroll.addView(themeRow)
+        root.addView(themeScroll)
+
+        fun rebuildThemeSwatches() {
+            themeRow.removeAllViews()
+            AppThemeConfig.PALETTES.forEachIndexed { idx, pal ->
+                val sel = idx == chosenThemeIdx
+                themeRow.addView(MaterialCardView(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(42), dp(36)).apply { marginEnd = dp(8) }
+                    radius = dp(11).toFloat()
+                    setCardBackgroundColor(pal.accent)
+                    strokeWidth = dp(if (sel) 3 else 1)
+                    strokeColor = if (sel) Color.WHITE else Color.parseColor("#49454F")
+                    setOnClickListener { chosenThemeIdx = idx; rebuildThemeSwatches() }
+                })
+            }
+        }
+        rebuildThemeSwatches()
+
+        val btnScaleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(12), 0, dp(2)) }
+        val tvBtnScaleVal = TextView(this).apply { text = "${(chosenBtnScale * 100).toInt()}%"; textSize = 12f; setTextColor(Color.parseColor("#D0BCFF")) }
+        btnScaleRow.addView(TextView(this).apply {
+            text = "Button Scale"; textSize = 12f; setTextColor(Color.parseColor("#CAC4D0"))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        btnScaleRow.addView(tvBtnScaleVal); root.addView(btnScaleRow)
+        root.addView(SeekBar(this).apply {
+            max = 40; progress = ((chosenBtnScale - 0.85f) * 100f).toInt().coerceIn(0, 40)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    chosenBtnScale = 0.85f + p / 100f; tvBtnScaleVal.text = "${(chosenBtnScale * 100).toInt()}%"
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        })
+
+        val txtScaleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, dp(2)) }
+        val tvTxtScaleVal = TextView(this).apply { text = "${(chosenTxtScale * 100).toInt()}%"; textSize = 12f; setTextColor(Color.parseColor("#D0BCFF")) }
+        txtScaleRow.addView(TextView(this).apply {
+            text = "Text Scale"; textSize = 12f; setTextColor(Color.parseColor("#CAC4D0"))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        txtScaleRow.addView(tvTxtScaleVal); root.addView(txtScaleRow)
+        root.addView(SeekBar(this).apply {
+            max = 40; progress = ((chosenTxtScale - 0.85f) * 100f).toInt().coerceIn(0, 40)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    chosenTxtScale = 0.85f + p / 100f; tvTxtScaleVal.text = "${(chosenTxtScale * 100).toInt()}%"
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        })
+
+        val btnForceClockQuick = MaterialButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(10) }
+            text = "⚡ Force Remove Native OS Clock (Root / ADB)"
+            textSize = 12f; cornerRadius = dp(13)
+            backgroundTintList = ColorStateList.valueOf(Color.parseColor("#2B2930"))
+            setTextColor(Color.parseColor("#E6E1E5"))
+            setOnClickListener {
+                val (ok, msg) = AppThemeConfig.runForceOsClockRoot(hide = true)
+                Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+            }
+        }
+        root.addView(btnForceClockQuick)
+
         val btnAiModels = MaterialButton(this).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46)).apply { topMargin = dp(12) }
             text = if (rmbgOk && miganOk) "🧠 Pro AI Models: Installed ✓ (Manage)" else "⬇ Download Pro AI Models (RMBG-1.4 + MI-GAN)"
@@ -616,9 +728,10 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(btnAiModels)
 
+        val dlgScroll = ScrollView(this).apply { addView(root) }
         AlertDialog.Builder(this)
-            .setTitle("AI & Engine Settings")
-            .setView(root)
+            .setTitle("AI, Theme & Engine Settings")
+            .setView(dlgScroll)
             .setPositiveButton("Save Settings") { _, _ ->
                 prefs.edit()
                     .putInt("render_mode", renderMode)
@@ -627,7 +740,11 @@ class MainActivity : AppCompatActivity() {
                     .putBoolean("gyro_enabled", gyroEnabled)
                     .putBoolean("snappy_gyro", snappyGyro)
                     .apply()
-                Toast.makeText(this, "Engine settings saved!", Toast.LENGTH_SHORT).show()
+                AppThemeConfig.setPaletteIndex(this, chosenThemeIdx)
+                AppThemeConfig.setButtonScale(this, chosenBtnScale)
+                AppThemeConfig.setTextScale(this, chosenTxtScale)
+                AppThemeConfig.applyToActivity(this)
+                Toast.makeText(this, "Theme & Engine settings saved!", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Cancel", null)
             .show()

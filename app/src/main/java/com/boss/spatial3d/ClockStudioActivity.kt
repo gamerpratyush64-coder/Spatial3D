@@ -441,6 +441,15 @@ class ClockStudioActivity : AppCompatActivity() {
             syncSlidersFromConfig()
             updatePreview()
         }
+        val resetClockX = View.OnClickListener { config = config.copy(rotX = 0f); syncSlidersFromConfig(); updatePreview() }
+        val resetClockY = View.OnClickListener { config = config.copy(rotY = 0f); syncSlidersFromConfig(); updatePreview() }
+        val resetClockZ = View.OnClickListener { config = config.copy(rotZ = 0f); syncSlidersFromConfig(); updatePreview() }
+        findViewById<MaterialButton>(R.id.btnResetClockRotX).setOnClickListener(resetClockX)
+        findViewById<MaterialButton>(R.id.btnResetClockRotY).setOnClickListener(resetClockY)
+        findViewById<MaterialButton>(R.id.btnResetClockRotZ).setOnClickListener(resetClockZ)
+        tvClockRotXVal.setOnClickListener(resetClockX)
+        tvClockRotYVal.setOnClickListener(resetClockY)
+        tvClockRotZVal.setOnClickListener(resetClockZ)
 
         bindRotSeek(seekTextRotX, 55) { deg ->
             tvTextRotXVal.text = "${deg.toInt()}°"
@@ -462,6 +471,15 @@ class ClockStudioActivity : AppCompatActivity() {
             syncTextSlidersOnly(textItems.firstOrNull { it.id == selectedTextId })
             updatePreview()
         }
+        val resetTextX = View.OnClickListener { updateSelectedText { it.copy(rotX = 0f) }; syncTextSlidersOnly(textItems.firstOrNull { it.id == selectedTextId }); updatePreview() }
+        val resetTextY = View.OnClickListener { updateSelectedText { it.copy(rotY = 0f) }; syncTextSlidersOnly(textItems.firstOrNull { it.id == selectedTextId }); updatePreview() }
+        val resetTextZ = View.OnClickListener { updateSelectedText { it.copy(rotZ = 0f) }; syncTextSlidersOnly(textItems.firstOrNull { it.id == selectedTextId }); updatePreview() }
+        findViewById<MaterialButton>(R.id.btnResetTextRotX).setOnClickListener(resetTextX)
+        findViewById<MaterialButton>(R.id.btnResetTextRotY).setOnClickListener(resetTextY)
+        findViewById<MaterialButton>(R.id.btnResetTextRotZ).setOnClickListener(resetTextZ)
+        tvTextRotXVal.setOnClickListener(resetTextX)
+        tvTextRotYVal.setOnClickListener(resetTextY)
+        tvTextRotZVal.setOnClickListener(resetTextZ)
 
         setDrawerOpen(false)
         switchTab(activeTab)
@@ -528,9 +546,60 @@ class ClockStudioActivity : AppCompatActivity() {
 
         val adbCmd = "adb shell settings put secure lock_screen_show_notifications 0"
 
+        val pal = AppThemeConfig.getPalette(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(14), dp(20), dp(8))
+        }
+        root.addView(TextView(this).apply {
+            text = guide
+            textSize = 12f
+            setTextColor(Color.parseColor("#E6E1E5"))
+            setLineSpacing(3f, 1.15f)
+            setPadding(0, 0, 0, dp(12))
+        })
+
+        val btnForceRoot = MaterialButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46)).apply { bottomMargin = dp(8) }
+            text = "⚡ Force Remove OS Clock (Root / su)"
+            textSize = 12f; cornerRadius = dp(13)
+            backgroundTintList = ColorStateList.valueOf(pal.accent)
+            setTextColor(pal.onAccent)
+            setOnClickListener {
+                val (ok, msg) = AppThemeConfig.runForceOsClockRoot(hide = true)
+                Toast.makeText(this@ClockStudioActivity, msg, Toast.LENGTH_LONG).show()
+            }
+        }
+        val btnRestoreRoot = MaterialButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42)).apply { bottomMargin = dp(8) }
+            text = "↩ Restore Default OS Clock (Root)"
+            textSize = 11.5f; cornerRadius = dp(13)
+            backgroundTintList = ColorStateList.valueOf(Color.parseColor("#2B2930"))
+            setTextColor(Color.parseColor("#E6E1E5"))
+            setOnClickListener {
+                val (_, msg) = AppThemeConfig.runForceOsClockRoot(hide = false)
+                Toast.makeText(this@ClockStudioActivity, msg, Toast.LENGTH_LONG).show()
+            }
+        }
+        val btnCopyAdb = MaterialButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42))
+            text = "📋 Copy Non-Root ADB / Shizuku Command"
+            textSize = 11.5f; cornerRadius = dp(13)
+            backgroundTintList = ColorStateList.valueOf(pal.container)
+            setTextColor(pal.onContainer)
+            setOnClickListener {
+                val cb = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cb.setPrimaryClip(android.content.ClipData.newPlainText("ADB Hide Clock", AppThemeConfig.getAdbForceHideCommand()))
+                Toast.makeText(this@ClockStudioActivity, "ADB command copied! Run via PC ADB or Shizuku.", Toast.LENGTH_LONG).show()
+            }
+        }
+        root.addView(btnForceRoot)
+        root.addView(btnRestoreRoot)
+        root.addView(btnCopyAdb)
+
         AlertDialog.Builder(this)
-            .setTitle("Disable Default OS Clock")
-            .setMessage(guide)
+            .setTitle("Force Disable Default OS Clock")
+            .setView(root)
             .setPositiveButton("Open Lock Settings") { _, _ ->
                 try {
                     startActivity(android.content.Intent(android.provider.Settings.ACTION_DISPLAY_SETTINGS))
@@ -923,9 +992,15 @@ class ClockStudioActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        AppThemeConfig.applyToActivity(this)
+    }
+
     private fun stylePill(btn: MaterialButton, selected: Boolean) {
-        btn.backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (selected) "#D0BCFF" else "#2B2930"))
-        btn.setTextColor(Color.parseColor(if (selected) "#381E72" else "#E6E1E5"))
+        val pal = AppThemeConfig.getPalette(this)
+        btn.backgroundTintList = ColorStateList.valueOf(if (selected) pal.accent else Color.parseColor("#2B2930"))
+        btn.setTextColor(if (selected) pal.onAccent else Color.parseColor("#E6E1E5"))
     }
 
     private fun updateToggleButtons() {
