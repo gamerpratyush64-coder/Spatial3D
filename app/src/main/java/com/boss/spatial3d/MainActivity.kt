@@ -266,10 +266,14 @@ class MainActivity : AppCompatActivity() {
 
         val infoText = TextView(this).apply {
             text = """
-                Spatial3D • Version 3.8
+                Spatial3D • Version 3.8.1
                 Engine: OpenGL ES 2.0 + ML Kit Subject Depth
 
-                ━━ v3.8 (Current) ━━
+                ━━ v3.8.1 (Current) ━━
+                • Fixed split-second Lockscreen + Clock flash when backing out of apps to Homescreen
+                • Smart texture caching prevents reloading full-res PNGs on every return to Home
+
+                ━━ v3.8 ━━
                 • Fixed custom text drag & pinch lag (removed per-frame UI chip rebuilds)
                 • Flexible text selection box that dynamically expands/shrinks to match text length, lines, and font
                 • Fixed background inpainting halo/ghosting bug with wider 5px fringe erosion, full 220-pass core fill, and soft expanded blending

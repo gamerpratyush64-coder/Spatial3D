@@ -12,9 +12,11 @@ import android.hardware.SensorManager
 import android.opengl.GLSurfaceView
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.service.wallpaper.WallpaperService
 import android.view.SurfaceHolder
 import androidx.core.content.ContextCompat
+import java.io.File
 import kotlin.math.abs
 
 class SpatialWallpaperService : WallpaperService() {
@@ -39,6 +41,11 @@ class SpatialWallpaperService : WallpaperService() {
         private var isOnDemandMode = true
         private var isVisibleNow = false
 
+        // Tracks genuine Lockscreen -> Homescreen unlocks vs. returning from an app
+        private var pendingUnlockAnim = false
+        private var unlockTimestampMs = 0L
+        private var lastTextureSignature = ""
+
         private val secondTickRunnable = object : Runnable {
             override fun run() {
                 if (isVisibleNow && isOnDemandMode && ClockStyleRenderer.needsSecondTicks(renderer.clockConfig.style)) {
@@ -58,29 +65,47 @@ class SpatialWallpaperService : WallpaperService() {
                         glSurfaceView?.requestRender()
                     }
                     Intent.ACTION_USER_PRESENT -> {
-                        renderer.targetTransition = 1f
-                        renderer.targetClockAlpha = 0f
-                        glSurfaceView?.requestRender()
+                        unlockTimestampMs = SystemClock.uptimeMillis()
+                        if (isVisibleNow) {
+                            // Unlocked directly onto Homescreen -> play smooth transition
+                            pendingUnlockAnim = false
+                            renderer.targetTransition = 1f
+                            renderer.targetClockAlpha = 0f
+                            glSurfaceView?.requestRender()
+                        } else {
+                            // Unlocked while an app is on top (or keyguard is about to hand off to Home)
+                            pendingUnlockAnim = true
+                            renderer.targetTransition = 1f
+                            renderer.targetClockAlpha = 0f
+                        }
                     }
                     Intent.ACTION_SCREEN_OFF -> {
+                        pendingUnlockAnim = false
                         renderer.targetTransition = 0f
                         renderer.transitionProgress = 0f
                         val hasLockOverlay = renderer.clockConfig.enabled || CustomTextStore.load(applicationContext, "lock").isNotEmpty()
                         renderer.targetClockAlpha = if (hasLockOverlay) 1f else 0f
                         renderer.clockAlpha = renderer.targetClockAlpha
                         renderer.needsClockRedraw = true
-                        glSurfaceView?.requestRender()
+                        if (isVisibleNow) glSurfaceView?.requestRender()
                     }
                     Intent.ACTION_SCREEN_ON -> {
                         val locked = isPreview || keyguardManager.isKeyguardLocked
-                        renderer.targetTransition = if (locked) 0f else 1f
-                        if (locked) renderer.transitionProgress = 0f
-                        val hasLockOverlay = renderer.clockConfig.enabled || CustomTextStore.load(applicationContext, "lock").isNotEmpty()
-                        val show = hasLockOverlay && locked
-                        renderer.targetClockAlpha = if (show) 1f else 0f
-                        if (show) renderer.clockAlpha = 1f
+                        if (locked) {
+                            pendingUnlockAnim = false
+                            renderer.targetTransition = 0f
+                            renderer.transitionProgress = 0f
+                            val hasLockOverlay = renderer.clockConfig.enabled || CustomTextStore.load(applicationContext, "lock").isNotEmpty()
+                            renderer.targetClockAlpha = if (hasLockOverlay) 1f else 0f
+                            renderer.clockAlpha = renderer.targetClockAlpha
+                        } else {
+                            renderer.targetTransition = 1f
+                            renderer.transitionProgress = 1f
+                            renderer.targetClockAlpha = 0f
+                            renderer.clockAlpha = 0f
+                        }
                         renderer.needsClockRedraw = true
-                        glSurfaceView?.requestRender()
+                        if (isVisibleNow) glSurfaceView?.requestRender()
                     }
                 }
             }
@@ -101,6 +126,14 @@ class SpatialWallpaperService : WallpaperService() {
             rotationSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
                 ?: sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
 
+            // Initialize directly to the real lock/home state before first GL frame
+            val lockedNow = isPreview || keyguardManager.isKeyguardLocked
+            renderer.targetTransition = if (lockedNow) 0f else 1f
+            renderer.transitionProgress = renderer.targetTransition
+            val hasLockOverlay = ClockConfig.load(applicationContext).enabled || CustomTextStore.load(applicationContext, "lock").isNotEmpty()
+            renderer.targetClockAlpha = if (lockedNow && hasLockOverlay) 1f else 0f
+            renderer.clockAlpha = renderer.targetClockAlpha
+
             val filter = IntentFilter().apply {
                 addAction(Intent.ACTION_TIME_TICK)
                 addAction(Intent.ACTION_TIME_CHANGED)
@@ -117,6 +150,18 @@ class SpatialWallpaperService : WallpaperService() {
             }
         }
 
+        private fun computeTextureSignature(useVideo: Boolean, antiShimmer: Boolean, liteMask: Boolean): String {
+            val dir = applicationContext.filesDir
+            val p = File(dir, "photo.png").lastModified()
+            val d = File(dir, "depth.png").lastModified()
+            val b = File(dir, "bg.png").lastModified()
+            val hp = File(dir, "home_photo.png").lastModified()
+            val hd = File(dir, "home_depth.png").lastModified()
+            val hb = File(dir, "home_bg.png").lastModified()
+            val v = File(dir, "bg_video.mp4").lastModified()
+            return "$useVideo|$antiShimmer|$liteMask|$p|$d|$b|$hp|$hd|$hb|$v"
+        }
+
         override fun onVisibilityChanged(visible: Boolean) {
             super.onVisibilityChanged(visible)
             isVisibleNow = visible
@@ -124,16 +169,24 @@ class SpatialWallpaperService : WallpaperService() {
                 val prefs = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
                 renderer.intensity = prefs.getFloat("intensity", 0.035f)
                 renderer.zoom = prefs.getFloat("zoom", 1.05f)
-                renderer.useVideoBg = prefs.getBoolean("use_video_bg", false)
+                val useVideo = prefs.getBoolean("use_video_bg", false)
+                val antiShimmer = prefs.getBoolean("anti_shimmer", true)
+                val liteMask = prefs.getBoolean("lite_mask_ram", true)
+                renderer.useVideoBg = useVideo
                 renderer.useSeparateHome = prefs.getBoolean("use_separate_home", true)
-                renderer.antiShimmerEnabled = prefs.getBoolean("anti_shimmer", true)
-                renderer.liteMaskRam = prefs.getBoolean("lite_mask_ram", true)
+                renderer.antiShimmerEnabled = antiShimmer
+                renderer.liteMaskRam = liteMask
                 renderer.clockConfig = ClockConfig.load(applicationContext)
                 renderer.transitionConfig = TransitionConfig.load(applicationContext)
-                renderer.needsReload = true
+
+                // Only reload full-res textures from disk when files or GPU settings actually changed
+                val sig = computeTextureSignature(useVideo, antiShimmer, liteMask)
+                if (sig != lastTextureSignature) {
+                    lastTextureSignature = sig
+                    renderer.needsReload = true
+                }
                 renderer.needsClockRedraw = true
 
-                // Switchable Rendering Mode: 0 = Smart On-Demand, 1 = Continuous 60 FPS (Live Video always continuous)
                 val renderPref = prefs.getInt("render_mode", 0)
                 isOnDemandMode = (renderPref == 0) && !renderer.useVideoBg
                 glSurfaceView?.renderMode = if (isOnDemandMode) {
@@ -143,12 +196,26 @@ class SpatialWallpaperService : WallpaperService() {
                 }
 
                 val locked = isPreview || keyguardManager.isKeyguardLocked
-                renderer.targetTransition = if (locked) 0f else 1f
-                if (locked) renderer.transitionProgress = 0f
                 val hasLockOverlay = renderer.clockConfig.enabled || CustomTextStore.load(applicationContext, "lock").isNotEmpty()
-                val showClock = hasLockOverlay && locked
-                renderer.targetClockAlpha = if (showClock) 1f else 0f
-                if (showClock) renderer.clockAlpha = 1f
+
+                if (locked) {
+                    pendingUnlockAnim = false
+                    renderer.targetTransition = 0f
+                    renderer.transitionProgress = 0f
+                    renderer.targetClockAlpha = if (hasLockOverlay) 1f else 0f
+                    renderer.clockAlpha = renderer.targetClockAlpha
+                } else {
+                    // Only animate Lock -> Home if the phone was literally just unlocked (< 1.2s ago)
+                    val justUnlocked = pendingUnlockAnim && (SystemClock.uptimeMillis() - unlockTimestampMs) < 1200L
+                    pendingUnlockAnim = false
+                    renderer.targetTransition = 1f
+                    renderer.targetClockAlpha = 0f
+                    if (!justUnlocked) {
+                        // Backing out of an app or engine restarted while unlocked -> hard snap to Home immediately
+                        renderer.transitionProgress = 1f
+                        renderer.clockAlpha = 0f
+                    }
+                }
 
                 hasBaseline = false
                 rotationSensor?.let { sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
@@ -178,7 +245,6 @@ class SpatialWallpaperService : WallpaperService() {
             val targetX = ((roll - baseRoll) * 2.2f).coerceIn(-1f, 1f)
             val targetY = ((pitch - basePitch) * 2.2f).coerceIn(-1f, 1f)
 
-            // Smooth low-pass damping + anti-shimmer deadzone to eliminate sub-pixel micro-jitter
             smoothX += (targetX - smoothX) * 0.12f
             smoothY += (targetY - smoothY) * 0.12f
 
