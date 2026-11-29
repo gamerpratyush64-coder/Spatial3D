@@ -4,11 +4,10 @@ import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Bundle
-import android.text.Editable
-import android.text.TextWatcher
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowManager
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -26,6 +25,7 @@ import kotlinx.coroutines.launch
 
 class ClockStudioActivity : AppCompatActivity() {
 
+    private lateinit var tvStudioTitle: TextView
     private lateinit var clockPreviewView: ClockPreviewView
     private lateinit var optionsDrawer: LinearLayout
     private lateinit var optionsScroll: ScrollView
@@ -33,17 +33,29 @@ class ClockStudioActivity : AppCompatActivity() {
     private lateinit var tvDrawerToggleHint: TextView
     private lateinit var seekOptionsSlider: SeekBar
 
-    private lateinit var styleContainer: LinearLayout
-    private lateinit var colorContainer: LinearLayout
-    private lateinit var textFontContainer: LinearLayout
-    private lateinit var autoChipsRow: LinearLayout
+    private lateinit var studioTabRow: LinearLayout
+    private lateinit var btnTabClock: MaterialButton
+    private lateinit var btnTabText: MaterialButton
+    private lateinit var clockOptionsGroup: LinearLayout
+    private lateinit var textOptionsGroup: LinearLayout
 
-    private lateinit var etCustomText: EditText
+    // Multi-Text controls (NO EditText inside sliders — double-tap / hold on screen opens keyboard!)
+    private lateinit var textItemsChipsContainer: LinearLayout
+    private lateinit var btnAddTextPill: MaterialButton
+    private lateinit var btnDeleteTextPill: MaterialButton
+    private lateinit var textFontContainer: LinearLayout
+    private lateinit var textColorContainer: LinearLayout
+    private lateinit var seekTextAlpha: SeekBar
+    private lateinit var tvTextAlphaVal: TextView
     private lateinit var seekTextSize: SeekBar
     private lateinit var tvTextSizeVal: TextView
-    private lateinit var seekTextY: SeekBar
-    private lateinit var tvTextYVal: TextView
+    private lateinit var btnTextDepthBehind: MaterialButton
+    private lateinit var btnTextDepthFront: MaterialButton
 
+    // Clock controls
+    private lateinit var styleContainer: LinearLayout
+    private lateinit var colorContainer: LinearLayout
+    private lateinit var autoChipsRow: LinearLayout
     private lateinit var btnImportClock: MaterialButton
     private lateinit var btnImportFont: MaterialButton
     private lateinit var btnFaceWide: MaterialButton
@@ -59,9 +71,6 @@ class ClockStudioActivity : AppCompatActivity() {
     private lateinit var btnChipWeekday: MaterialButton
     private lateinit var btnDepthBehind: MaterialButton
     private lateinit var btnDepthFront: MaterialButton
-    private lateinit var btnTextDepthBehind: MaterialButton
-    private lateinit var btnTextDepthFront: MaterialButton
-
     private lateinit var btnDateTop: MaterialButton
     private lateinit var btnDateBottom: MaterialButton
     private lateinit var btnDateOff: MaterialButton
@@ -69,15 +78,21 @@ class ClockStudioActivity : AppCompatActivity() {
     private lateinit var btnFontSans: MaterialButton
     private lateinit var btnFontSerif: MaterialButton
     private lateinit var btnFontMono: MaterialButton
-
     private lateinit var switchEnable: SwitchMaterial
     private lateinit var switchDualTone: SwitchMaterial
+    private lateinit var seekClockAlpha: SeekBar
+    private lateinit var tvClockAlphaVal: TextView
     private lateinit var seekSize: SeekBar
     private lateinit var tvSizeVal: TextView
     private lateinit var seekYPos: SeekBar
     private lateinit var tvYPosVal: TextView
 
+    private var targetMode = "lock"
     private var config = ClockConfig()
+    private var textItems = mutableListOf<CustomTextItem>()
+    private var selectedTextId: String? = null
+    private var activeTab = "clock" // "clock" or "text"
+
     private var suppressSeekCallbacks = false
     private var isDrawerOpen = false
     private var handleDownY = 0f
@@ -100,11 +115,12 @@ class ClockStudioActivity : AppCompatActivity() {
         if (uri != null) {
             try {
                 val path = ClockStyleRenderer.importCustomFont(this, uri)
-                config = config.copy(customFontPath = path, fontId = 4, customTextFontId = 8)
+                config = config.copy(customFontPath = path, fontId = 4)
+                updateSelectedText { it.copy(fontId = 8) }
                 buildTextFontChips()
                 updateToggleButtons()
                 updatePreview()
-                Toast.makeText(this, "Custom font loaded for Clock & Text!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Custom font loaded!", Toast.LENGTH_SHORT).show()
             } catch (e: Exception) {
                 Toast.makeText(this, "Invalid font file: ${e.message}", Toast.LENGTH_LONG).show()
             }
@@ -115,8 +131,13 @@ class ClockStudioActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_clock_studio)
 
+        targetMode = intent.getStringExtra("target") ?: "lock"
         config = ClockConfig.load(this)
+        textItems = CustomTextStore.load(this, targetMode)
+        selectedTextId = textItems.firstOrNull()?.id
+        activeTab = if (targetMode == "home") "text" else "clock"
 
+        tvStudioTitle = findViewById(R.id.tvStudioTitle)
         clockPreviewView = findViewById(R.id.clockPreviewView)
         optionsDrawer = findViewById(R.id.optionsDrawer)
         optionsScroll = findViewById(R.id.optionsScroll)
@@ -124,17 +145,27 @@ class ClockStudioActivity : AppCompatActivity() {
         tvDrawerToggleHint = findViewById(R.id.tvDrawerToggleHint)
         seekOptionsSlider = findViewById(R.id.seekOptionsSlider)
 
-        styleContainer = findViewById(R.id.clockStyleContainer)
-        colorContainer = findViewById(R.id.clockColorContainer)
-        textFontContainer = findViewById(R.id.textFontContainer)
-        autoChipsRow = findViewById(R.id.autoChipsRow)
+        studioTabRow = findViewById(R.id.studioTabRow)
+        btnTabClock = findViewById(R.id.btnTabClock)
+        btnTabText = findViewById(R.id.btnTabText)
+        clockOptionsGroup = findViewById(R.id.clockOptionsGroup)
+        textOptionsGroup = findViewById(R.id.textOptionsGroup)
 
-        etCustomText = findViewById(R.id.etCustomDepthText)
+        textItemsChipsContainer = findViewById(R.id.textItemsChipsContainer)
+        btnAddTextPill = findViewById(R.id.btnAddTextPill)
+        btnDeleteTextPill = findViewById(R.id.btnDeleteTextPill)
+        textFontContainer = findViewById(R.id.textFontContainer)
+        textColorContainer = findViewById(R.id.textColorContainer)
+        seekTextAlpha = findViewById(R.id.seekCustomTextAlpha)
+        tvTextAlphaVal = findViewById(R.id.tvCustomTextAlphaVal)
         seekTextSize = findViewById(R.id.seekCustomTextSize)
         tvTextSizeVal = findViewById(R.id.tvCustomTextSizeVal)
-        seekTextY = findViewById(R.id.seekCustomTextY)
-        tvTextYVal = findViewById(R.id.tvCustomTextYVal)
+        btnTextDepthBehind = findViewById(R.id.btnTextDepthBehind)
+        btnTextDepthFront = findViewById(R.id.btnTextDepthFront)
 
+        styleContainer = findViewById(R.id.clockStyleContainer)
+        colorContainer = findViewById(R.id.clockColorContainer)
+        autoChipsRow = findViewById(R.id.autoChipsRow)
         btnImportClock = findViewById(R.id.btnImportClock)
         btnImportFont = findViewById(R.id.btnImportFont)
         btnFaceWide = findViewById(R.id.btnFaceWide)
@@ -150,9 +181,6 @@ class ClockStudioActivity : AppCompatActivity() {
         btnChipWeekday = findViewById(R.id.btnChipWeekday)
         btnDepthBehind = findViewById(R.id.btnDepthBehind)
         btnDepthFront = findViewById(R.id.btnDepthFront)
-        btnTextDepthBehind = findViewById(R.id.btnTextDepthBehind)
-        btnTextDepthFront = findViewById(R.id.btnTextDepthFront)
-
         btnDateTop = findViewById(R.id.btnDateTop)
         btnDateBottom = findViewById(R.id.btnDateBottom)
         btnDateOff = findViewById(R.id.btnDateOff)
@@ -160,29 +188,72 @@ class ClockStudioActivity : AppCompatActivity() {
         btnFontSans = findViewById(R.id.btnFontSans)
         btnFontSerif = findViewById(R.id.btnFontSerif)
         btnFontMono = findViewById(R.id.btnFontMono)
-
         switchEnable = findViewById(R.id.switchStudioEnable)
         switchDualTone = findViewById(R.id.switchStudioDualTone)
+        seekClockAlpha = findViewById(R.id.seekClockAlpha)
+        tvClockAlphaVal = findViewById(R.id.tvClockAlphaVal)
         seekSize = findViewById(R.id.seekStudioSize)
         tvSizeVal = findViewById(R.id.tvStudioSizeVal)
         seekYPos = findViewById(R.id.seekStudioYPos)
         tvYPosVal = findViewById(R.id.tvStudioYPosVal)
 
-        // Tap clock or custom text -> open options drawer! Tap background -> hide drawer!
-        clockPreviewView.onElementTapped = { setDrawerOpen(true) }
+        tvStudioTitle.text = if (targetMode == "home") "Homescreen Text" else "Clock & Text"
+        studioTabRow.visibility = if (targetMode == "home") View.GONE else View.VISIBLE
+        clockPreviewView.targetMode = targetMode
+
+        findViewById<MaterialButton>(R.id.btnStudioBack).setOnClickListener { finish() }
+        findViewById<MaterialButton>(R.id.btnTopAddText).setOnClickListener { showDirectKeyboardDialog(null) }
+        findViewById<MaterialButton>(R.id.btnStudioReset).setOnClickListener {
+            if (targetMode == "home") {
+                textItems.clear()
+                selectedTextId = null
+            } else {
+                config = ClockConfig()
+                textItems.clear()
+                selectedTextId = null
+            }
+            syncUiFromConfig()
+            updatePreview()
+            Toast.makeText(this, "Reset to default", Toast.LENGTH_SHORT).show()
+        }
+        findViewById<MaterialButton>(R.id.btnStudioApply).setOnClickListener {
+            if (targetMode == "lock") ClockConfig.save(this, config)
+            CustomTextStore.save(this, targetMode, textItems)
+            Toast.makeText(this, if (targetMode == "home") "Homescreen Text saved!" else "Clock & Text saved!", Toast.LENGTH_SHORT).show()
+            finish()
+        }
+
+        // Preview interactions: Single-tap opens options for that element, Double-tap/Hold opens Direct Keyboard!
+        clockPreviewView.onElementTapped = { target, txtId ->
+            if (target == ClockPreviewView.ActiveTarget.TEXT && txtId != null) {
+                selectedTextId = txtId
+                switchTab("text")
+            } else if (targetMode == "lock") {
+                switchTab("clock")
+            }
+            syncTextControls()
+            setDrawerOpen(true)
+        }
+        clockPreviewView.onTextEditRequested = { item ->
+            selectedTextId = item.id
+            showDirectKeyboardDialog(item)
+        }
         clockPreviewView.onBackgroundTapped = { if (isDrawerOpen) setDrawerOpen(false) }
 
-        // 2-finger pinch & drag for BOTH Clock AND Custom Text
         clockPreviewView.onClockTransformChanged = { x, y, size ->
             config = config.copy(xPos = x, yPos = y, sizeFactor = size)
             syncSlidersFromConfig()
         }
-        clockPreviewView.onTextTransformChanged = { x, y, size ->
-            config = config.copy(customTextX = x, customTextY = y, customTextSize = size)
-            syncSlidersFromConfig()
+        clockPreviewView.onTextTransformChanged = { id, x, y, size ->
+            val idx = textItems.indexOfFirst { it.id == id }
+            if (idx >= 0) {
+                textItems[idx] = textItems[idx].copy(xPos = x, yPos = y, sizeFactor = size)
+                selectedTextId = id
+                syncTextControls()
+            }
         }
 
-        // Slide-up / tap handle bar
+        // Handle bar & bottom slider
         drawerHandleBar.setOnClickListener { setDrawerOpen(!isDrawerOpen) }
         drawerHandleBar.setOnTouchListener { _, ev ->
             when (ev.actionMasked) {
@@ -196,8 +267,6 @@ class ClockStudioActivity : AppCompatActivity() {
                 else -> false
             }
         }
-
-        // Slider under preview to open/close options menu
         seekOptionsSlider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                 if (!fromUser) return
@@ -205,94 +274,86 @@ class ClockStudioActivity : AppCompatActivity() {
                 else if (isDrawerOpen && p <= 25) setDrawerOpen(false)
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
-            override fun onStopTrackingTouch(sb: SeekBar?) {
-                sb?.progress = if (isDrawerOpen) 100 else 0
-            }
+            override fun onStopTrackingTouch(sb: SeekBar?) { sb?.progress = if (isDrawerOpen) 100 else 0 }
         })
 
-        etCustomText.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+        btnTabClock.setOnClickListener { switchTab("clock") }
+        btnTabText.setOnClickListener { switchTab("text") }
+
+        // Multi-Text actions
+        btnAddTextPill.setOnClickListener { showDirectKeyboardDialog(null) }
+        btnDeleteTextPill.setOnClickListener {
+            val id = selectedTextId ?: return@setOnClickListener
+            textItems.removeAll { it.id == id }
+            selectedTextId = textItems.firstOrNull()?.id
+            syncTextControls()
+            updatePreview()
+        }
+
+        seekTextAlpha.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                 if (suppressSeekCallbacks) return
-                try {
-                    config = config.copy(customText = s?.toString() ?: "")
-                    updatePreview()
-                } catch (_: Exception) {}
+                val pct = 15 + p
+                tvTextAlphaVal.text = "$pct%"
+                updateSelectedText { it.copy(alphaPct = pct) }
+                updatePreview()
             }
-            override fun afterTextChanged(s: Editable?) {}
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
 
         seekTextSize.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                 if (suppressSeekCallbacks) return
-                val factor = 0.45f + (p / 100f) * 1.45f
+                val factor = 0.40f + (p / 100f) * 1.60f
                 tvTextSizeVal.text = "${(factor * 100).toInt()}%"
-                config = config.copy(customTextSize = factor)
+                updateSelectedText { it.copy(sizeFactor = factor) }
                 updatePreview()
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
 
-        seekTextY.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                if (suppressSeekCallbacks) return
-                val pct = 12 + p
-                tvTextYVal.text = "$pct%"
-                config = config.copy(customTextY = pct / 100f)
-                updatePreview()
-            }
-            override fun onStartTrackingTouch(sb: SeekBar?) {}
-            override fun onStopTrackingTouch(sb: SeekBar?) {}
-        })
+        btnTextDepthBehind.setOnClickListener { updateSelectedText { it.copy(behindSubject = true) }; syncTextControls(); updatePreview() }
+        btnTextDepthFront.setOnClickListener { updateSelectedText { it.copy(behindSubject = false) }; syncTextControls(); updatePreview() }
 
-        findViewById<MaterialButton>(R.id.btnStudioBack).setOnClickListener { finish() }
-        findViewById<MaterialButton>(R.id.btnStudioReset).setOnClickListener {
-            config = ClockConfig()
-            syncUiFromConfig()
-            updatePreview()
-            Toast.makeText(this, "Reset to default", Toast.LENGTH_SHORT).show()
-        }
-        findViewById<MaterialButton>(R.id.btnStudioApply).setOnClickListener {
-            ClockConfig.save(this, config)
-            Toast.makeText(this, "Flux Clock & Text saved!", Toast.LENGTH_SHORT).show()
-            finish()
-        }
-
+        // Clock controls
         btnImportClock.setOnClickListener { pickClockJson.launch(arrayOf("application/json", "text/plain", "*/*")) }
         btnImportFont.setOnClickListener { pickFontFile.launch(arrayOf("font/ttf", "font/otf", "application/octet-stream", "*/*")) }
-
         btnFaceWide.setOnClickListener { config = config.copy(stacked = false); updateToggleButtons(); updatePreview() }
         btnFaceStacked.setOnClickListener { config = config.copy(stacked = true); updateToggleButtons(); updatePreview() }
-
         btnAlignLeft.setOnClickListener { config = config.copy(alignment = 1, xPos = 0.28f); updateToggleButtons(); updatePreview() }
         btnAlignCenter.setOnClickListener { config = config.copy(alignment = 0, xPos = 0.50f); updateToggleButtons(); updatePreview() }
         btnAlignRight.setOnClickListener { config = config.copy(alignment = 2, xPos = 0.72f); updateToggleButtons(); updatePreview() }
-
         btnInfoAuto.setOnClickListener { config = config.copy(infoMode = 0); updateToggleButtons(); updatePreview() }
         btnInfoDate.setOnClickListener { config = config.copy(infoMode = 1); updateToggleButtons(); updatePreview() }
         btnInfoOff.setOnClickListener { config = config.copy(infoMode = 2); updateToggleButtons(); updatePreview() }
-
         btnChipBattery.setOnClickListener { config = config.copy(showBattery = !config.showBattery); updateToggleButtons(); updatePreview() }
         btnChipAlarm.setOnClickListener { config = config.copy(showAlarm = !config.showAlarm); updateToggleButtons(); updatePreview() }
         btnChipWeekday.setOnClickListener { config = config.copy(showWeekday = !config.showWeekday); updateToggleButtons(); updatePreview() }
-
         btnDepthBehind.setOnClickListener { config = config.copy(behindSubject = true); updateToggleButtons(); updatePreview() }
         btnDepthFront.setOnClickListener { config = config.copy(behindSubject = false); updateToggleButtons(); updatePreview() }
-        btnTextDepthBehind.setOnClickListener { config = config.copy(customTextBehind = true); updateToggleButtons(); updatePreview() }
-        btnTextDepthFront.setOnClickListener { config = config.copy(customTextBehind = false); updateToggleButtons(); updatePreview() }
-
         btnDateTop.setOnClickListener { config = config.copy(datePos = 0); updateToggleButtons(); updatePreview() }
         btnDateBottom.setOnClickListener { config = config.copy(datePos = 1); updateToggleButtons(); updatePreview() }
         btnDateOff.setOnClickListener { config = config.copy(datePos = 2); updateToggleButtons(); updatePreview() }
-
         btnFontCond.setOnClickListener { config = config.copy(fontId = 0); updateToggleButtons(); updatePreview() }
         btnFontSans.setOnClickListener { config = config.copy(fontId = 1); updateToggleButtons(); updatePreview() }
         btnFontSerif.setOnClickListener { config = config.copy(fontId = 2); updateToggleButtons(); updatePreview() }
         btnFontMono.setOnClickListener { config = config.copy(fontId = 3); updateToggleButtons(); updatePreview() }
-
         switchEnable.setOnCheckedChangeListener { _, checked -> config = config.copy(enabled = checked); updatePreview() }
         switchDualTone.setOnCheckedChangeListener { _, checked -> config = config.copy(dualTone = checked); updatePreview() }
+
+        seekClockAlpha.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                if (suppressSeekCallbacks) return
+                val pct = 15 + p
+                tvClockAlphaVal.text = "$pct%"
+                config = config.copy(clockAlphaPct = pct)
+                updatePreview()
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
 
         seekSize.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
@@ -318,13 +379,13 @@ class ClockStudioActivity : AppCompatActivity() {
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
 
-        // Start with options HIDDEN so the huge preview fills the screen
         setDrawerOpen(false)
+        switchTab(activeTab)
         syncUiFromConfig()
         updatePreview()
 
         lifecycleScope.launch {
-            val active = DepthGenerator.loadActivePreview(this@ClockStudioActivity, "lock")
+            val active = DepthGenerator.loadActivePreview(this@ClockStudioActivity, targetMode)
             if (active != null) {
                 val fg = buildForegroundCutout(active.first, active.second)
                 clockPreviewView.setWallpaperLayers(active.first, fg)
@@ -332,32 +393,222 @@ class ClockStudioActivity : AppCompatActivity() {
         }
     }
 
+    // Direct Keyboard Dialog opened when double-tapping / holding text on screen or tapping "+ Text"
+    private fun showDirectKeyboardDialog(existing: CustomTextItem?) {
+        val input = EditText(this).apply {
+            setText(existing?.text ?: "")
+            hint = "Type custom text (use Enter for lines)"
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#938F99"))
+            setPadding(dp(18), dp(14), dp(18), dp(14))
+            setSelection(text.length)
+        }
+        val builder = AlertDialog.Builder(this)
+            .setTitle(if (existing == null) "Add Custom Text" else "Edit Text")
+            .setView(input)
+            .setPositiveButton("Done") { _, _ ->
+                val txt = input.text.toString().trim()
+                if (existing == null) {
+                    if (txt.isNotEmpty()) {
+                        val yOff = (0.58f + (textItems.size % 3) * 0.11f).coerceAtMost(0.84f)
+                        val newItem = CustomTextItem(
+                            id = "txt_${System.currentTimeMillis()}",
+                            text = txt,
+                            xPos = 0.50f,
+                            yPos = yOff,
+                            colorInt = config.colorInt
+                        )
+                        textItems.add(newItem)
+                        selectedTextId = newItem.id
+                        switchTab("text")
+                        syncTextControls()
+                        updatePreview()
+                    }
+                } else {
+                    if (txt.isEmpty()) {
+                        textItems.removeAll { it.id == existing.id }
+                        selectedTextId = textItems.firstOrNull()?.id
+                    } else {
+                        val idx = textItems.indexOfFirst { it.id == existing.id }
+                        if (idx >= 0) textItems[idx] = textItems[idx].copy(text = txt)
+                    }
+                    syncTextControls()
+                    updatePreview()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+
+        if (existing != null) {
+            builder.setNeutralButton("Delete") { _, _ ->
+                textItems.removeAll { it.id == existing.id }
+                selectedTextId = textItems.firstOrNull()?.id
+                syncTextControls()
+                updatePreview()
+            }
+        }
+
+        val dlg = builder.create()
+        dlg.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        dlg.show()
+        input.requestFocus()
+    }
+
+    private fun updateSelectedText(transform: (CustomTextItem) -> CustomTextItem) {
+        val id = selectedTextId ?: return
+        val idx = textItems.indexOfFirst { it.id == id }
+        if (idx >= 0) textItems[idx] = transform(textItems[idx])
+    }
+
+    private fun switchTab(tab: String) {
+        activeTab = if (targetMode == "home") "text" else tab
+        clockOptionsGroup.visibility = if (activeTab == "clock") View.VISIBLE else View.GONE
+        textOptionsGroup.visibility = if (activeTab == "text") View.VISIBLE else View.GONE
+
+        val onBg = ColorStateList.valueOf(Color.parseColor("#D0BCFF"))
+        val offBg = ColorStateList.valueOf(Color.parseColor("#2B2930"))
+        btnTabClock.backgroundTintList = if (activeTab == "clock") onBg else offBg
+        btnTabClock.setTextColor(Color.parseColor(if (activeTab == "clock") "#381E72" else "#E6E1E5"))
+        btnTabText.backgroundTintList = if (activeTab == "text") onBg else offBg
+        btnTabText.setTextColor(Color.parseColor(if (activeTab == "text") "#381E72" else "#E6E1E5"))
+    }
+
     private fun setDrawerOpen(open: Boolean) {
         isDrawerOpen = open
         optionsScroll.visibility = if (open) View.VISIBLE else View.GONE
         seekOptionsSlider.progress = if (open) 100 else 0
-        tvDrawerToggleHint.text = if (open) "▼ Slide down or tap wallpaper to hide options" else "▲ Tap clock or slide to customize"
+        tvDrawerToggleHint.text = if (open) "▼ Slide down or tap wallpaper to hide" else "▲ Tap clock/text or slide to style"
     }
 
-    private fun updatePreview() { clockPreviewView.config = config }
+    private fun updatePreview() {
+        clockPreviewView.config = config
+        clockPreviewView.textItems = textItems.toMutableList()
+        clockPreviewView.selectedTextId = selectedTextId
+        clockPreviewView.invalidate()
+    }
 
     private fun syncSlidersFromConfig() {
         suppressSeekCallbacks = true
+        seekClockAlpha.progress = (config.clockAlphaPct - 15).coerceIn(0, 85)
+        tvClockAlphaVal.text = "${config.clockAlphaPct}%"
         seekSize.progress = ((config.sizeFactor - 0.45f) / 1.30f * 100f).toInt().coerceIn(0, 100)
         tvSizeVal.text = "${(config.sizeFactor * 100).toInt()}%"
         val yProg = ((config.yPos * 100f) - 12f).toInt().coerceIn(0, 74)
         seekYPos.progress = yProg
         tvYPosVal.text = "${12 + yProg}%"
-
-        seekTextSize.progress = ((config.customTextSize - 0.45f) / 1.45f * 100f).toInt().coerceIn(0, 100)
-        tvTextSizeVal.text = "${(config.customTextSize * 100).toInt()}%"
-        val tyProg = ((config.customTextY * 100f) - 12f).toInt().coerceIn(0, 76)
-        seekTextY.progress = tyProg
-        tvTextYVal.text = "${12 + tyProg}%"
         suppressSeekCallbacks = false
     }
 
-    private fun showColorWheelDialog() {
+    private fun syncTextControls() {
+        val sel = textItems.firstOrNull { it.id == selectedTextId }
+        btnDeleteTextPill.isEnabled = sel != null
+        btnDeleteTextPill.alpha = if (sel != null) 1f else 0.4f
+
+        buildTextItemChips()
+        buildTextFontChips()
+        buildTextColorSwatches()
+
+        suppressSeekCallbacks = true
+        val alpha = sel?.alphaPct ?: 90
+        seekTextAlpha.progress = (alpha - 15).coerceIn(0, 85)
+        tvTextAlphaVal.text = "$alpha%"
+
+        val sz = sel?.sizeFactor ?: 1.0f
+        seekTextSize.progress = ((sz - 0.40f) / 1.60f * 100f).toInt().coerceIn(0, 100)
+        tvTextSizeVal.text = "${(sz * 100).toInt()}%"
+        suppressSeekCallbacks = false
+
+        val onBg = ColorStateList.valueOf(Color.parseColor("#D0BCFF"))
+        val offBg = ColorStateList.valueOf(Color.parseColor("#2B2930"))
+        val behind = sel?.behindSubject ?: true
+        btnTextDepthBehind.backgroundTintList = if (behind) onBg else offBg
+        btnTextDepthBehind.setTextColor(Color.parseColor(if (behind) "#381E72" else "#E6E1E5"))
+        btnTextDepthFront.backgroundTintList = if (!behind) onBg else offBg
+        btnTextDepthFront.setTextColor(Color.parseColor(if (!behind) "#381E72" else "#E6E1E5"))
+    }
+
+    private fun buildTextItemChips() {
+        textItemsChipsContainer.removeAllViews()
+        if (textItems.isEmpty()) {
+            textItemsChipsContainer.addView(TextView(this).apply {
+                text = "Tap '+ Text' above to add custom text (double-tap text on screen to edit)"
+                textSize = 11f
+                setTextColor(Color.parseColor("#938F99"))
+            })
+            return
+        }
+        textItems.forEachIndexed { idx, item ->
+            val selected = item.id == selectedTextId
+            val preview = item.text.replace("\n", " ").take(14)
+            textItemsChipsContainer.addView(MaterialButton(this).apply {
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(36)).apply { marginEnd = dp(8) }
+                text = "#${idx + 1} $preview"
+                textSize = 11f
+                cornerRadius = dp(18)
+                backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (selected) "#D0BCFF" else "#2B2930"))
+                setTextColor(Color.parseColor(if (selected) "#381E72" else "#E6E1E5"))
+                setOnClickListener {
+                    selectedTextId = item.id
+                    syncTextControls()
+                    updatePreview()
+                }
+                setOnLongClickListener {
+                    selectedTextId = item.id
+                    showDirectKeyboardDialog(item)
+                    true
+                }
+            })
+        }
+    }
+
+    private fun buildTextFontChips() {
+        textFontContainer.removeAllViews()
+        val activeFont = textItems.firstOrNull { it.id == selectedTextId }?.fontId ?: 0
+        ClockStyleRenderer.TEXT_FONT_NAMES.forEachIndexed { idx, name ->
+            val selected = activeFont == idx
+            textFontContainer.addView(MaterialButton(this).apply {
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(36)).apply { marginEnd = dp(6) }
+                text = name; textSize = 11f; cornerRadius = dp(18)
+                backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (selected) "#D0BCFF" else "#2B2930"))
+                setTextColor(Color.parseColor(if (selected) "#381E72" else "#E6E1E5"))
+                setOnClickListener {
+                    updateSelectedText { it.copy(fontId = idx) }
+                    buildTextFontChips()
+                    updatePreview()
+                }
+            })
+        }
+    }
+
+    private fun buildTextColorSwatches() {
+        textColorContainer.removeAllViews()
+        val selColor = textItems.firstOrNull { it.id == selectedTextId }?.colorInt ?: Color.WHITE
+
+        textColorContainer.addView(MaterialCardView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(64), dp(36)).apply { marginEnd = dp(10) }
+            radius = dp(18).toFloat(); setCardBackgroundColor(Color.parseColor("#381E72"))
+            strokeWidth = dp(1); strokeColor = Color.parseColor("#D0BCFF")
+            addView(TextView(context).apply { text = "Wheel"; textSize = 11f; setTextColor(Color.parseColor("#EADDFF")); gravity = Gravity.CENTER })
+            setOnClickListener { showColorWheelDialog(forText = true) }
+        })
+
+        ClockStyleRenderer.PRESET_COLORS.forEach { colorVal ->
+            val selected = selColor == colorVal
+            textColorContainer.addView(MaterialCardView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(10) }
+                radius = dp(18).toFloat(); setCardBackgroundColor(colorVal)
+                strokeWidth = dp(if (selected) 3 else 1)
+                strokeColor = Color.parseColor(if (selected) "#D0BCFF" else "#49454F")
+                setOnClickListener {
+                    updateSelectedText { it.copy(colorInt = colorVal) }
+                    buildTextColorSwatches()
+                    updatePreview()
+                }
+            })
+        }
+    }
+
+    private fun showColorWheelDialog(forText: Boolean) {
+        val initColor = if (forText) (textItems.firstOrNull { it.id == selectedTextId }?.colorInt ?: Color.WHITE) else config.colorInt
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(16), dp(20), dp(8))
@@ -365,23 +616,24 @@ class ClockStudioActivity : AppCompatActivity() {
         }
         val hexLabel = TextView(this).apply {
             textSize = 14f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
-            text = String.format("#%06X", 0xFFFFFF and config.colorInt)
+            text = String.format("#%06X", 0xFFFFFF and initColor)
         }
         val wheel = ColorWheelView(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(240), dp(240))
-            setInitialColor(config.colorInt)
+            setInitialColor(initColor)
         }
         val brightLabel = TextView(this).apply {
-            text = "Brightness"; textSize = 12f; setTextColor(Color.parseColor("#A0ABC0")); setPadding(0, dp(12), 0, dp(4))
+            text = "Brightness"; textSize = 12f; setTextColor(Color.parseColor("#CAC4D0")); setPadding(0, dp(12), 0, dp(4))
         }
         val brightSeek = SeekBar(this).apply {
-            max = 100; val hsv = FloatArray(3); Color.colorToHSV(config.colorInt, hsv)
+            max = 100; val hsv = FloatArray(3); Color.colorToHSV(initColor, hsv)
             progress = (hsv[2] * 100f).toInt().coerceIn(5, 100)
         }
-        var chosenColor = config.colorInt
+        var chosenColor = initColor
         wheel.onColorSelected = { c ->
             chosenColor = c; hexLabel.text = String.format("#%06X", 0xFFFFFF and c); hexLabel.setTextColor(c)
-            config = config.copy(autoColor = false, colorInt = c); updatePreview()
+            if (forText) updateSelectedText { it.copy(colorInt = c) } else config = config.copy(autoColor = false, colorInt = c)
+            updatePreview()
         }
         brightSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) { wheel.setBrightness(p / 100f) }
@@ -390,11 +642,17 @@ class ClockStudioActivity : AppCompatActivity() {
         })
         container.addView(hexLabel); container.addView(wheel); container.addView(brightLabel); container.addView(brightSeek)
         AlertDialog.Builder(this)
-            .setTitle("Custom Clock & Text Color")
+            .setTitle(if (forText) "Custom Text Color" else "Custom Clock Color")
             .setView(container)
             .setPositiveButton("Use Color") { _, _ ->
-                config = config.copy(autoColor = false, colorInt = chosenColor)
-                buildColorSwatches(); updatePreview()
+                if (forText) {
+                    updateSelectedText { it.copy(colorInt = chosenColor) }
+                    buildTextColorSwatches()
+                } else {
+                    config = config.copy(autoColor = false, colorInt = chosenColor)
+                    buildColorSwatches()
+                }
+                updatePreview()
             }
             .setNegativeButton("Cancel", null).show()
     }
@@ -411,129 +669,104 @@ class ClockStudioActivity : AppCompatActivity() {
 
     private fun syncUiFromConfig() {
         suppressSeekCallbacks = true
-        etCustomText.setText(config.customText)
         switchEnable.isChecked = config.enabled
         switchDualTone.isChecked = config.dualTone
         suppressSeekCallbacks = false
         syncSlidersFromConfig()
+        syncTextControls()
         buildStyleChips()
-        buildTextFontChips()
         buildColorSwatches()
         updateToggleButtons()
-    }
-
-    private fun buildTextFontChips() {
-        textFontContainer.removeAllViews()
-        ClockStyleRenderer.TEXT_FONT_NAMES.forEachIndexed { idx, name ->
-            val selected = config.customTextFontId == idx
-            val btn = MaterialButton(this).apply {
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(36)).apply { marginEnd = dp(6) }
-                text = name; textSize = 11f; setTextColor(Color.WHITE); cornerRadius = dp(12)
-                backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (selected) "#0284C7" else "#2C2C2E"))
-                setOnClickListener {
-                    config = config.copy(customTextFontId = idx)
-                    buildTextFontChips()
-                    updatePreview()
-                }
-            }
-            textFontContainer.addView(btn)
-        }
     }
 
     private fun buildStyleChips() {
         styleContainer.removeAllViews()
         for (spec in ClockStyleRenderer.listCustomClocks(this)) {
             val selected = config.customClockId == spec.id
-            val btn = MaterialButton(this).apply {
+            styleContainer.addView(MaterialButton(this).apply {
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(38)).apply { marginEnd = dp(8) }
-                text = "★ ${spec.name}"; textSize = 12f; setTextColor(Color.WHITE); cornerRadius = dp(14)
-                backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (selected) "#9333EA" else "#1E2533"))
+                text = "★ ${spec.name}"; textSize = 12f; cornerRadius = dp(19)
+                backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (selected) "#D0BCFF" else "#2B2930"))
+                setTextColor(Color.parseColor(if (selected) "#381E72" else "#E6E1E5"))
                 setOnClickListener { config = config.copy(customClockId = spec.id); buildStyleChips(); updatePreview() }
                 setOnLongClickListener {
                     ClockStyleRenderer.deleteCustomClock(this@ClockStudioActivity, spec.id)
                     if (config.customClockId == spec.id) config = config.copy(customClockId = null)
                     buildStyleChips(); updatePreview()
-                    Toast.makeText(this@ClockStudioActivity, "Deleted ${spec.name}", Toast.LENGTH_SHORT).show()
-                    true
+                    Toast.makeText(this@ClockStudioActivity, "Deleted ${spec.name}", Toast.LENGTH_SHORT).show(); true
                 }
-            }
-            styleContainer.addView(btn)
+            })
         }
         ClockStyleRenderer.STYLE_NAMES.forEachIndexed { idx, name ->
             val selected = config.customClockId == null && config.style == idx
-            val btn = MaterialButton(this).apply {
+            styleContainer.addView(MaterialButton(this).apply {
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(38)).apply { marginEnd = dp(8) }
-                text = name; textSize = 12f; setTextColor(Color.WHITE); cornerRadius = dp(14)
-                backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (selected) "#FF3B5C" else "#1E2533"))
+                text = name; textSize = 12f; cornerRadius = dp(19)
+                backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (selected) "#D0BCFF" else "#2B2930"))
+                setTextColor(Color.parseColor(if (selected) "#381E72" else "#E6E1E5"))
                 setOnClickListener { config = config.copy(style = idx, customClockId = null); buildStyleChips(); updatePreview() }
-            }
-            styleContainer.addView(btn)
+            })
         }
     }
 
     private fun buildColorSwatches() {
         colorContainer.removeAllViews()
-        val wheelCard = MaterialCardView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(64), dp(38)).apply { marginEnd = dp(10) }
-            radius = dp(19).toFloat(); setCardBackgroundColor(Color.parseColor("#2A1B3D"))
-            strokeWidth = dp(2); strokeColor = Color.parseColor("#A855F7")
-            addView(TextView(context).apply { text = "Wheel"; textSize = 11f; setTextColor(Color.WHITE); gravity = Gravity.CENTER })
-            setOnClickListener { showColorWheelDialog() }
-        }
-        colorContainer.addView(wheelCard)
+        colorContainer.addView(MaterialCardView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(64), dp(36)).apply { marginEnd = dp(10) }
+            radius = dp(18).toFloat(); setCardBackgroundColor(Color.parseColor("#381E72"))
+            strokeWidth = dp(1); strokeColor = Color.parseColor("#D0BCFF")
+            addView(TextView(context).apply { text = "Wheel"; textSize = 11f; setTextColor(Color.parseColor("#EADDFF")); gravity = Gravity.CENTER })
+            setOnClickListener { showColorWheelDialog(forText = false) }
+        })
 
-        val autoCard = MaterialCardView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(48), dp(38)).apply { marginEnd = dp(10) }
-            radius = dp(19).toFloat(); setCardBackgroundColor(Color.parseColor("#1E2533"))
+        colorContainer.addView(MaterialCardView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(36)).apply { marginEnd = dp(10) }
+            radius = dp(18).toFloat(); setCardBackgroundColor(Color.parseColor("#2B2930"))
             strokeWidth = dp(if (config.autoColor) 3 else 1)
-            strokeColor = Color.parseColor(if (config.autoColor) "#FF3B5C" else "#475569")
+            strokeColor = Color.parseColor(if (config.autoColor) "#D0BCFF" else "#49454F")
             addView(TextView(context).apply { text = "Auto"; textSize = 11f; setTextColor(Color.WHITE); gravity = Gravity.CENTER })
             setOnClickListener { config = config.copy(autoColor = true); buildColorSwatches(); updatePreview() }
-        }
-        colorContainer.addView(autoCard)
+        })
 
         ClockStyleRenderer.PRESET_COLORS.forEach { colorVal ->
             val selected = !config.autoColor && config.colorInt == colorVal
-            val card = MaterialCardView(this).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(10) }
-                radius = dp(19).toFloat(); setCardBackgroundColor(colorVal)
+            colorContainer.addView(MaterialCardView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(10) }
+                radius = dp(18).toFloat(); setCardBackgroundColor(colorVal)
                 strokeWidth = dp(if (selected) 3 else 1)
-                strokeColor = Color.parseColor(if (selected) "#FF3B5C" else "#475569")
+                strokeColor = Color.parseColor(if (selected) "#D0BCFF" else "#49454F")
                 setOnClickListener { config = config.copy(autoColor = false, colorInt = colorVal); buildColorSwatches(); updatePreview() }
-            }
-            colorContainer.addView(card)
+            })
         }
     }
 
-    private fun updateToggleButtons() {
-        val pink = ColorStateList.valueOf(Color.parseColor("#FF3B5C"))
-        val blue = ColorStateList.valueOf(Color.parseColor("#0284C7"))
-        val chipOn = ColorStateList.valueOf(Color.parseColor("#4C1D2D"))
-        val off = ColorStateList.valueOf(Color.parseColor("#1E2533"))
+    private fun stylePill(btn: MaterialButton, selected: Boolean) {
+        btn.backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (selected) "#D0BCFF" else "#2B2930"))
+        btn.setTextColor(Color.parseColor(if (selected) "#381E72" else "#E6E1E5"))
+    }
 
-        btnFaceWide.backgroundTintList = if (!config.stacked) pink else off
-        btnFaceStacked.backgroundTintList = if (config.stacked) pink else off
-        btnAlignLeft.backgroundTintList = if (config.alignment == 1) pink else off
-        btnAlignCenter.backgroundTintList = if (config.alignment == 0) pink else off
-        btnAlignRight.backgroundTintList = if (config.alignment == 2) pink else off
-        btnInfoAuto.backgroundTintList = if (config.infoMode == 0) pink else off
-        btnInfoDate.backgroundTintList = if (config.infoMode == 1) pink else off
-        btnInfoOff.backgroundTintList = if (config.infoMode == 2) pink else off
+    private fun updateToggleButtons() {
+        stylePill(btnFaceWide, !config.stacked)
+        stylePill(btnFaceStacked, config.stacked)
+        stylePill(btnAlignLeft, config.alignment == 1)
+        stylePill(btnAlignCenter, config.alignment == 0)
+        stylePill(btnAlignRight, config.alignment == 2)
+        stylePill(btnInfoAuto, config.infoMode == 0)
+        stylePill(btnInfoDate, config.infoMode == 1)
+        stylePill(btnInfoOff, config.infoMode == 2)
         autoChipsRow.visibility = if (config.infoMode == 0) View.VISIBLE else View.GONE
-        btnChipBattery.backgroundTintList = if (config.showBattery) chipOn else off
-        btnChipAlarm.backgroundTintList = if (config.showAlarm) chipOn else off
-        btnChipWeekday.backgroundTintList = if (config.showWeekday) chipOn else off
-        btnDepthBehind.backgroundTintList = if (config.behindSubject) pink else off
-        btnDepthFront.backgroundTintList = if (!config.behindSubject) pink else off
-        btnTextDepthBehind.backgroundTintList = if (config.customTextBehind) pink else off
-        btnTextDepthFront.backgroundTintList = if (!config.customTextBehind) pink else off
-        btnDateTop.backgroundTintList = if (config.datePos == 0) pink else off
-        btnDateBottom.backgroundTintList = if (config.datePos == 1) pink else off
-        btnDateOff.backgroundTintList = if (config.datePos == 2) pink else off
-        btnFontCond.backgroundTintList = if (config.fontId == 0) blue else off
-        btnFontSans.backgroundTintList = if (config.fontId == 1) blue else off
-        btnFontSerif.backgroundTintList = if (config.fontId == 2) blue else off
-        btnFontMono.backgroundTintList = if (config.fontId == 3) blue else off
+        stylePill(btnChipBattery, config.showBattery)
+        stylePill(btnChipAlarm, config.showAlarm)
+        stylePill(btnChipWeekday, config.showWeekday)
+        stylePill(btnDepthBehind, config.behindSubject)
+        stylePill(btnDepthFront, !config.behindSubject)
+        stylePill(btnDateTop, config.datePos == 0)
+        stylePill(btnDateBottom, config.datePos == 1)
+        stylePill(btnDateOff, config.datePos == 2)
+        stylePill(btnFontCond, config.fontId == 0)
+        stylePill(btnFontSans, config.fontId == 1)
+        stylePill(btnFontSerif, config.fontId == 2)
+        stylePill(btnFontMono, config.fontId == 3)
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()

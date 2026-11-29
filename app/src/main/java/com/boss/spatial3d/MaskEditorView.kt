@@ -28,6 +28,12 @@ class MaskEditorView @JvmOverloads constructor(
     enum class EditAction { ADD, ERASE, ISOLATE }
 
     var onClockTapped: (() -> Unit)? = null
+    var previewTarget: String = "lock"
+        set(value) { field = value; invalidate() }
+
+    var previewTextItems: List<CustomTextItem> = emptyList()
+        set(value) { field = value; invalidate() }
+
     var clockPreviewConfig: ClockConfig = ClockConfig()
         set(value) {
             field = value
@@ -240,14 +246,25 @@ class MaskEditorView @JvmOverloads constructor(
             canvas.translate(baseRect.left, baseRect.top)
             val bw = baseRect.width().toInt().coerceAtLeast(1)
             val bh = baseRect.height().toInt().coerceAtLeast(1)
-            try { ClockStyleRenderer.drawLayer(canvas, bw, bh, clockPreviewConfig, behindPass = true, context = context) } catch (_: Exception) {}
-            canvas.restore()
-            fgPreviewCutout?.let { canvas.drawBitmap(it, null, baseRect, null) }
-            canvas.save()
-            canvas.clipRect(baseRect)
-            canvas.translate(baseRect.left, baseRect.top)
-            try { ClockStyleRenderer.drawLayer(canvas, bw, bh, clockPreviewConfig, behindPass = false, context = context) } catch (_: Exception) {}
-            canvas.restore()
+            if (previewTarget == "home") {
+                try { ClockStyleRenderer.drawTextOnlyLayer(canvas, bw, bh, previewTextItems, clockPreviewConfig.customFontPath, behindPass = true) } catch (_: Exception) {}
+                canvas.restore()
+                fgPreviewCutout?.let { canvas.drawBitmap(it, null, baseRect, null) }
+                canvas.save()
+                canvas.clipRect(baseRect)
+                canvas.translate(baseRect.left, baseRect.top)
+                try { ClockStyleRenderer.drawTextOnlyLayer(canvas, bw, bh, previewTextItems, clockPreviewConfig.customFontPath, behindPass = false) } catch (_: Exception) {}
+                canvas.restore()
+            } else {
+                try { ClockStyleRenderer.drawLayer(canvas, bw, bh, clockPreviewConfig, behindPass = true, context = context, textItems = previewTextItems) } catch (_: Exception) {}
+                canvas.restore()
+                fgPreviewCutout?.let { canvas.drawBitmap(it, null, baseRect, null) }
+                canvas.save()
+                canvas.clipRect(baseRect)
+                canvas.translate(baseRect.left, baseRect.top)
+                try { ClockStyleRenderer.drawLayer(canvas, bw, bh, clockPreviewConfig, behindPass = false, context = context, textItems = previewTextItems) } catch (_: Exception) {}
+                canvas.restore()
+            }
         } else {
             editMask?.let { canvas.drawBitmap(it, null, baseRect, null) }
             if (isDrawingPath) {

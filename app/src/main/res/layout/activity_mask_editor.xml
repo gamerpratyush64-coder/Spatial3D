@@ -2,19 +2,19 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#000000"
+    android:background="#0E0F13"
     android:fitsSystemWindows="true"
     android:orientation="vertical">
 
-    <!-- Top bar -->
+    <!-- Pixel-Style Top Bar -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="16dp"
+        android:paddingStart="14dp"
         android:paddingTop="10dp"
-        android:paddingEnd="16dp"
+        android:paddingEnd="14dp"
         android:paddingBottom="8dp">
 
         <com.google.android.material.button.MaterialButton
@@ -26,10 +26,10 @@
             android:minWidth="0dp"
             android:paddingStart="14dp"
             android:paddingEnd="14dp"
-            android:text="Back"
-            android:textColor="#FFFFFF"
-            android:textSize="12sp"
-            app:backgroundTint="#1C1C1E"
+            android:text="←"
+            android:textColor="#E6E1E5"
+            android:textSize="15sp"
+            app:backgroundTint="#1E1F25"
             app:cornerRadius="18dp" />
 
         <TextView
@@ -39,8 +39,8 @@
             android:layout_weight="1"
             android:gravity="center"
             android:text="Magic Mask"
-            android:textColor="#FFFFFF"
-            android:textSize="15sp"
+            android:textColor="#E6E1E5"
+            android:textSize="16sp"
             android:textStyle="bold" />
 
         <com.google.android.material.button.MaterialButton
@@ -52,40 +52,50 @@
             android:minWidth="0dp"
             android:paddingStart="12dp"
             android:paddingEnd="12dp"
-            android:text="1x Zoom"
-            android:textColor="#E2E8F0"
-            android:textSize="11sp"
-            app:backgroundTint="#1C1C1E"
+            android:text="1x"
+            android:textColor="#EADDFF"
+            android:textSize="12sp"
+            app:backgroundTint="#2B2930"
             app:cornerRadius="18dp" />
     </LinearLayout>
 
-    <!-- Full-screen Wallpaper Canvas -->
-    <FrameLayout
+    <!-- Full-Screen Rounded Canvas -->
+    <com.google.android.material.card.MaterialCardView
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:layout_marginStart="12dp"
-        android:layout_marginEnd="12dp"
-        android:background="#0D0D10">
+        android:layout_marginStart="14dp"
+        android:layout_marginEnd="14dp"
+        android:layout_marginBottom="10dp"
+        app:cardBackgroundColor="#0A0B0E"
+        app:cardCornerRadius="28dp"
+        app:cardElevation="0dp"
+        app:strokeColor="#2B2930"
+        app:strokeWidth="1dp">
 
-        <com.boss.spatial3d.MaskEditorView
-            android:id="@+id/fullMaskEditorView"
+        <FrameLayout
             android:layout_width="match_parent"
-            android:layout_height="match_parent" />
+            android:layout_height="match_parent">
 
-        <ProgressBar
-            android:id="@+id/maskProgressBar"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            android:visibility="gone" />
-    </FrameLayout>
+            <com.boss.spatial3d.MaskEditorView
+                android:id="@+id/fullMaskEditorView"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
 
-    <!-- Controls Docked Under Wallpaper -->
+            <ProgressBar
+                android:id="@+id/maskProgressBar"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:visibility="gone" />
+        </FrameLayout>
+    </com.google.android.material.card.MaterialCardView>
+
+    <!-- Pixel Material You Bottom Sheet Toolbar -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#121214"
+        android:background="#1B1C22"
         android:orientation="vertical"
         android:paddingStart="16dp"
         android:paddingTop="12dp"
@@ -95,9 +105,10 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="8dp"
-            android:text="Circle object to auto-snap • Pinch 2 fingers to zoom"
-            android:textColor="#8E8E93"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginBottom="10dp"
+            android:text="Circle object to snap • Pinch 2 fingers to zoom"
+            android:textColor="#CAC4D0"
             android:textSize="11sp" />
 
         <LinearLayout
@@ -109,65 +120,59 @@
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnToolSmart"
                 android:layout_width="0dp"
-                android:layout_height="42dp"
-                android:layout_weight="1"
+                android:layout_height="40dp"
+                android:layout_weight="1.2"
                 android:layout_marginEnd="6dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 android:paddingStart="4dp"
                 android:paddingEnd="4dp"
                 android:text="Magic Circle"
-                android:textColor="#FFFFFF"
                 android:textSize="11sp"
-                app:backgroundTint="#9333EA"
-                app:cornerRadius="12dp" />
+                app:cornerRadius="20dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnToolLasso"
                 android:layout_width="0dp"
-                android:layout_height="42dp"
-                android:layout_weight="1"
+                android:layout_height="40dp"
+                android:layout_weight="0.9"
                 android:layout_marginEnd="6dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 android:paddingStart="4dp"
                 android:paddingEnd="4dp"
                 android:text="Lasso"
-                android:textColor="#FFFFFF"
                 android:textSize="11sp"
-                app:backgroundTint="#2C2C2E"
-                app:cornerRadius="12dp" />
+                app:cornerRadius="20dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnToolBrush"
                 android:layout_width="0dp"
-                android:layout_height="42dp"
-                android:layout_weight="1"
+                android:layout_height="40dp"
+                android:layout_weight="0.9"
                 android:layout_marginEnd="6dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 android:paddingStart="4dp"
                 android:paddingEnd="4dp"
                 android:text="Brush"
-                android:textColor="#FFFFFF"
                 android:textSize="11sp"
-                app:backgroundTint="#2C2C2E"
-                app:cornerRadius="12dp" />
+                app:cornerRadius="20dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnMaskUndo"
                 android:layout_width="wrap_content"
-                android:layout_height="42dp"
+                android:layout_height="40dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 android:minWidth="0dp"
                 android:paddingStart="14dp"
                 android:paddingEnd="14dp"
                 android:text="Undo"
-                android:textColor="#E2E8F0"
+                android:textColor="#E6E1E5"
                 android:textSize="11sp"
-                app:backgroundTint="#2C2C2E"
-                app:cornerRadius="12dp" />
+                app:backgroundTint="#2B2930"
+                app:cornerRadius="20dp" />
         </LinearLayout>
 
         <LinearLayout
@@ -178,7 +183,7 @@
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnBrushAdd"
                 android:layout_width="0dp"
-                android:layout_height="44dp"
+                android:layout_height="42dp"
                 android:layout_weight="1"
                 android:layout_marginEnd="6dp"
                 android:insetTop="0dp"
@@ -186,15 +191,13 @@
                 android:paddingStart="4dp"
                 android:paddingEnd="4dp"
                 android:text="+ Add"
-                android:textColor="#FFFFFF"
-                android:textSize="12sp"
-                app:backgroundTint="#00B862"
-                app:cornerRadius="14dp" />
+                android:textSize="11sp"
+                app:cornerRadius="21dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnBrushErase"
                 android:layout_width="0dp"
-                android:layout_height="44dp"
+                android:layout_height="42dp"
                 android:layout_weight="1"
                 android:layout_marginEnd="6dp"
                 android:insetTop="0dp"
@@ -202,15 +205,13 @@
                 android:paddingStart="4dp"
                 android:paddingEnd="4dp"
                 android:text="- Cut"
-                android:textColor="#FFFFFF"
-                android:textSize="12sp"
-                app:backgroundTint="#2C2C2E"
-                app:cornerRadius="14dp" />
+                android:textSize="11sp"
+                app:cornerRadius="21dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnLassoIsolate"
                 android:layout_width="0dp"
-                android:layout_height="44dp"
+                android:layout_height="42dp"
                 android:layout_weight="1"
                 android:layout_marginEnd="6dp"
                 android:insetTop="0dp"
@@ -218,26 +219,24 @@
                 android:paddingStart="4dp"
                 android:paddingEnd="4dp"
                 android:text="Isolate"
-                android:textColor="#FFFFFF"
-                android:textSize="12sp"
-                app:backgroundTint="#2C2C2E"
-                app:cornerRadius="14dp" />
+                android:textSize="11sp"
+                app:cornerRadius="21dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnSaveMask"
                 android:layout_width="0dp"
-                android:layout_height="44dp"
+                android:layout_height="42dp"
                 android:layout_weight="1.15"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 android:paddingStart="4dp"
                 android:paddingEnd="4dp"
                 android:text="Save"
-                android:textColor="#000000"
+                android:textColor="#381E72"
                 android:textSize="12sp"
                 android:textStyle="bold"
-                app:backgroundTint="#FFFFFF"
-                app:cornerRadius="14dp" />
+                app:backgroundTint="#D0BCFF"
+                app:cornerRadius="21dp" />
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>

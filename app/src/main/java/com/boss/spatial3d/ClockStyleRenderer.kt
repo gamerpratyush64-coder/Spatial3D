@@ -15,6 +15,7 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.BatteryManager
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -25,6 +26,98 @@ import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+
+data class CustomTextItem(
+    val id: String = "txt_${System.currentTimeMillis()}",
+    val text: String = "NEVER SETTLE",
+    val xPos: Float = 0.50f,
+    val yPos: Float = 0.62f,
+    val sizeFactor: Float = 1.0f,
+    val fontId: Int = 0,
+    val alphaPct: Int = 90,
+    val behindSubject: Boolean = true,
+    val colorInt: Int = Color.WHITE
+)
+
+object CustomTextStore {
+    private fun keyFor(target: String): String =
+        if (target == "home") "home_custom_texts_json" else "lock_custom_texts_json"
+
+    fun load(context: Context, target: String = "lock"): MutableList<CustomTextItem> {
+        val p = context.getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
+        val raw = p.getString(keyFor(target), null)
+        if (raw != null) {
+            return parseArray(raw)
+        }
+        // Migrate legacy single custom text on Lockscreen if present
+        if (target == "lock") {
+            val legacy = p.getString("clock_custom_text", "") ?: ""
+            if (legacy.isNotBlank()) {
+                val migrated = mutableListOf(
+                    CustomTextItem(
+                        id = "txt_legacy",
+                        text = legacy,
+                        xPos = p.getFloat("clock_custom_text_x", 0.50f),
+                        yPos = p.getFloat("clock_custom_text_y", 0.62f),
+                        sizeFactor = p.getFloat("clock_custom_text_size", 1.0f),
+                        fontId = p.getInt("clock_custom_text_font", 0),
+                        alphaPct = 90,
+                        behindSubject = p.getBoolean("clock_text_behind", true),
+                        colorInt = p.getInt("clock_color_int", Color.WHITE)
+                    )
+                )
+                save(context, target, migrated)
+                return migrated
+            }
+        }
+        return mutableListOf()
+    }
+
+    fun save(context: Context, target: String, items: List<CustomTextItem>) {
+        val arr = JSONArray()
+        for (it in items) {
+            arr.put(JSONObject().apply {
+                put("id", it.id)
+                put("text", it.text)
+                put("xPos", it.xPos.toDouble())
+                put("yPos", it.yPos.toDouble())
+                put("sizeFactor", it.sizeFactor.toDouble())
+                put("fontId", it.fontId)
+                put("alphaPct", it.alphaPct.coerceIn(10, 100))
+                put("behindSubject", it.behindSubject)
+                put("colorInt", it.colorInt)
+            })
+        }
+        context.getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
+            .edit().putString(keyFor(target), arr.toString()).apply()
+    }
+
+    private fun parseArray(raw: String): MutableList<CustomTextItem> {
+        val out = mutableListOf<CustomTextItem>()
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val txt = o.optString("text", "")
+                if (txt.isBlank()) continue
+                out.add(
+                    CustomTextItem(
+                        id = o.optString("id", "txt_$i"),
+                        text = txt,
+                        xPos = o.optDouble("xPos", 0.50).toFloat().coerceIn(0.10f, 0.90f),
+                        yPos = o.optDouble("yPos", 0.62).toFloat().coerceIn(0.10f, 0.90f),
+                        sizeFactor = o.optDouble("sizeFactor", 1.0).toFloat().coerceIn(0.40f, 2.0f),
+                        fontId = o.optInt("fontId", 0),
+                        alphaPct = o.optInt("alphaPct", 90).coerceIn(10, 100),
+                        behindSubject = o.optBoolean("behindSubject", true),
+                        colorInt = o.optInt("colorInt", Color.WHITE)
+                    )
+                )
+            }
+        } catch (_: Exception) {}
+        return out
+    }
+}
 
 data class CustomClockSpec(
     val id: String,
@@ -41,7 +134,7 @@ data class CustomClockSpec(
 
 data class ClockConfig(
     val enabled: Boolean = true,
-    val style: Int = 7,
+    val style: Int = 0,
     val customClockId: String? = null,
     val customFontPath: String? = null,
     val stacked: Boolean = false,
@@ -50,6 +143,7 @@ data class ClockConfig(
     val fontId: Int = 0,
     val colorInt: Int = Color.WHITE,
     val autoColor: Boolean = false,
+    val clockAlphaPct: Int = 100,
     val sizeFactor: Float = 1.0f,
     val xPos: Float = 0.50f,
     val yPos: Float = 0.36f,
@@ -80,6 +174,7 @@ data class ClockConfig(
                 fontId = p.getInt("clock_font", 0),
                 colorInt = p.getInt("clock_color_int", Color.WHITE),
                 autoColor = p.getBoolean("clock_auto_color", false),
+                clockAlphaPct = p.getInt("clock_alpha_pct", 100).coerceIn(10, 100),
                 sizeFactor = p.getFloat("clock_size", 1.0f),
                 xPos = p.getFloat("clock_x", 0.50f),
                 yPos = p.getFloat("clock_y", 0.36f),
@@ -110,6 +205,7 @@ data class ClockConfig(
                 .putInt("clock_font", c.fontId)
                 .putInt("clock_color_int", c.colorInt)
                 .putBoolean("clock_auto_color", c.autoColor)
+                .putInt("clock_alpha_pct", c.clockAlphaPct.coerceIn(10, 100))
                 .putFloat("clock_size", c.sizeFactor)
                 .putFloat("clock_x", c.xPos)
                 .putFloat("clock_y", c.yPos)
@@ -168,7 +264,7 @@ object ClockStyleRenderer {
         Color.parseColor("#FFD600"),
         Color.parseColor("#00E676"),
         Color.parseColor("#38BDF8"),
-        Color.parseColor("#A855F7")
+        Color.parseColor("#D0BCFF")
     )
 
     private val DOT_FONT = mapOf(
@@ -197,7 +293,6 @@ object ClockStyleRenderer {
         val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
             ?: throw IllegalStateException("Could not read clock file")
         val json = JSONObject(raw)
-        val name = json.optString("name", "Custom Clock").trim().ifEmpty { "Custom Clock" }
         val id = "clk_${System.currentTimeMillis()}"
         json.put("id", id)
         File(getCustomClocksDir(context), "$id.json").writeText(json.toString(2))
@@ -273,6 +368,22 @@ object ClockStyleRenderer {
         }
     }
 
+    fun drawTextOnlyLayer(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        textItems: List<CustomTextItem>,
+        customFontPath: String?,
+        behindPass: Boolean
+    ) {
+        if (width < 20 || height < 20) return
+        for (item in textItems) {
+            if (item.behindSubject == behindPass && item.text.isNotBlank()) {
+                drawCustomTextItem(canvas, width, height, item, customFontPath)
+            }
+        }
+    }
+
     fun drawLayer(
         canvas: Canvas,
         width: Int,
@@ -280,12 +391,17 @@ object ClockStyleRenderer {
         config: ClockConfig,
         behindPass: Boolean,
         now: Date = Date(),
-        context: Context? = null
+        context: Context? = null,
+        textItems: List<CustomTextItem>? = null
     ) {
+        if (width < 20 || height < 20) return
+        val items = textItems ?: (if (context != null) CustomTextStore.load(context, "lock") else emptyList())
+        drawTextOnlyLayer(canvas, width, height, items, config.customFontPath, behindPass)
+
         val wantClock = config.enabled && (config.behindSubject == behindPass)
-        val wantText = config.customText.isNotBlank() && (config.customTextBehind == behindPass)
-        if (!wantClock && !wantText) return
-        drawClock(canvas, width, height, config, now, context, drawClockPart = wantClock, drawTextPart = wantText)
+        if (wantClock) {
+            drawClock(canvas, width, height, config, now, context, drawClockPart = true, drawTextPart = false)
+        }
     }
 
     fun drawClock(
@@ -300,19 +416,27 @@ object ClockStyleRenderer {
     ) {
         if (width < 20 || height < 20) return
         val baseColor = if (config.autoColor) Color.parseColor("#F8FAFC") else config.colorInt
-        val primaryColor = applyAlpha(baseColor, 248)
+        val alphaScale = (config.clockAlphaPct.coerceIn(10, 100) / 100f)
+        val primaryAlpha = (248 * alphaScale).toInt().coerceIn(20, 255)
+        val secondaryAlpha = (175 * alphaScale).toInt().coerceIn(16, 220)
+        val infoAlpha = (225 * alphaScale).toInt().coerceIn(18, 255)
+
+        val primaryColor = applyAlpha(baseColor, primaryAlpha)
         val secondaryColor = if (config.dualTone) {
             when (baseColor) {
-                Color.WHITE, Color.parseColor("#F8FAFC") -> Color.argb(180, 195, 205, 220)
-                Color.parseColor("#111318") -> Color.argb(165, 65, 75, 92)
-                else -> applyAlpha(baseColor, 170)
+                Color.WHITE, Color.parseColor("#F8FAFC") -> Color.argb(secondaryAlpha, 195, 205, 220)
+                Color.parseColor("#111318") -> Color.argb(secondaryAlpha, 65, 75, 92)
+                else -> applyAlpha(baseColor, secondaryAlpha)
             }
         } else primaryColor
 
         val typeface = resolveTypeface(config)
 
-        if (drawTextPart && config.customText.isNotBlank()) {
-            drawFluxCustomText(canvas, width, height, config, primaryColor)
+        if (drawTextPart && context != null) {
+            val items = CustomTextStore.load(context, "lock")
+            for (item in items) {
+                drawCustomTextItem(canvas, width, height, item, config.customFontPath)
+            }
         }
 
         if (!drawClockPart || !config.enabled) return
@@ -326,7 +450,7 @@ object ClockStyleRenderer {
         val cy = height * config.yPos.coerceIn(0.10f, 0.90f)
 
         val infoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = applyAlpha(baseColor, 225)
+            color = applyAlpha(baseColor, infoAlpha)
             this.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             textAlign = Paint.Align.CENTER
             textSize = width * 0.039f * config.sizeFactor.coerceIn(0.75f, 1.25f)
@@ -336,7 +460,7 @@ object ClockStyleRenderer {
         if (config.customClockId != null && context != null) {
             val spec = loadCustomClock(context, config.customClockId)
             if (spec != null) {
-                drawCustomSpecClock(canvas, width, cx, cy, hh, mm, ss, infoStr, config, spec, typeface, baseColor, primaryColor, secondaryColor, infoPaint)
+                drawCustomSpecClock(canvas, width, cx, cy, hh, mm, ss, infoStr, config, spec, typeface, baseColor, primaryColor, secondaryColor, infoPaint, alphaScale)
                 return
             }
         }
@@ -346,16 +470,67 @@ object ClockStyleRenderer {
             1 -> drawSplitOutline(canvas, width, cx, cy, hh, mm, infoStr, config, typeface, primaryColor, secondaryColor, infoPaint)
             2 -> drawBlockOutline(canvas, width, cx, cy, hh, mm, infoStr, config, typeface, primaryColor, secondaryColor, infoPaint)
             3 -> drawDotMatrix(canvas, width, cx, cy, hh, mm, infoStr, config, primaryColor, secondaryColor, infoPaint)
-            4 -> drawCyberHud(canvas, width, cx, cy, hh, mm, infoStr, config, typeface, primaryColor, infoPaint)
+            4 -> drawCyberHud(canvas, width, cx, cy, hh, mm, infoStr, config, typeface, primaryColor, infoPaint, alphaScale)
             5 -> drawRadialAnalog(canvas, width, cx, cy, now, infoStr, config, primaryColor, secondaryColor, infoPaint)
             6 -> drawStencilTech(canvas, width, cx, cy, hh, mm, infoStr, config, primaryColor, secondaryColor, infoPaint)
             7 -> drawGothamInline(canvas, width, cx, cy, hh, mm, ss, infoStr, config, primaryColor, infoPaint)
             8 -> drawUltraTall(canvas, width, cx, cy, hh, mm, infoStr, config, typeface, primaryColor, secondaryColor, infoPaint)
-            9 -> drawTallFade(canvas, width, cx, cy, hh, mm, infoStr, config, typeface, baseColor, infoPaint)
-            10 -> drawMirrorReflect(canvas, width, cx, cy, hh, mm, infoStr, config, typeface, primaryColor, infoPaint)
+            9 -> drawTallFade(canvas, width, cx, cy, hh, mm, infoStr, config, typeface, baseColor, infoPaint, alphaScale)
+            10 -> drawMirrorReflect(canvas, width, cx, cy, hh, mm, infoStr, config, typeface, primaryColor, infoPaint, alphaScale)
             11 -> drawHairlineTall(canvas, width, cx, cy, hh, mm, infoStr, config, primaryColor, secondaryColor, infoPaint)
             12 -> drawTripleSide(canvas, width, cx, cy, hh, mm, ss, infoStr, config, typeface, primaryColor, secondaryColor, infoPaint)
         }
+    }
+
+    private fun drawCustomTextItem(
+        canvas: Canvas, w: Int, h: Int,
+        item: CustomTextItem, customFontPath: String?
+    ) {
+        val text = item.text.trim().uppercase(Locale.getDefault())
+        if (text.isEmpty()) return
+
+        var sx = 0.92f
+        var sy = 1.22f
+        var isOutline = false
+        val tf = when (item.fontId) {
+            1 -> { sx = 0.78f; sy = 1.40f; Typeface.create("sans-serif-condensed", Typeface.BOLD) }
+            2 -> { sx = 0.85f; sy = 1.35f; Typeface.create("sans-serif-thin", Typeface.NORMAL) }
+            3 -> { sx = 0.96f; sy = 1.12f; Typeface.create(Typeface.SERIF, Typeface.BOLD) }
+            4 -> { sx = 0.95f; sy = 1.10f; Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) }
+            5 -> { sx = 0.95f; sy = 1.18f; Typeface.create("sans-serif-black", Typeface.BOLD_ITALIC) }
+            6 -> { sx = 1.18f; sy = 1.02f; Typeface.create("sans-serif-black", Typeface.BOLD) }
+            7 -> { isOutline = true; sx = 0.94f; sy = 1.22f; Typeface.create("sans-serif-black", Typeface.BOLD) }
+            8 -> loadImportedTypeface(customFontPath) ?: Typeface.create("sans-serif-black", Typeface.BOLD)
+            else -> Typeface.create("sans-serif-black", Typeface.BOLD)
+        }
+
+        val alphaInt = ((item.alphaPct.coerceIn(10, 100) / 100f) * 255f).toInt().coerceIn(20, 255)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = applyAlpha(item.colorInt, alphaInt)
+            typeface = tf
+            textAlign = Paint.Align.CENTER
+            textSize = w * 0.21f * item.sizeFactor.coerceIn(0.40f, 2.0f)
+            letterSpacing = 0.04f
+            if (isOutline) {
+                style = Paint.Style.STROKE
+                strokeWidth = w * 0.0085f * item.sizeFactor.coerceIn(0.6f, 1.5f)
+            }
+        }
+
+        val cx = w * item.xPos.coerceIn(0.10f, 0.90f)
+        val cy = h * item.yPos.coerceIn(0.10f, 0.90f)
+        val lines = text.split("\n").take(3)
+        val lineStep = p.textSize * 0.96f
+        val startY = cy - ((lines.size - 1) * lineStep) * 0.5f
+
+        canvas.save()
+        canvas.scale(sx, sy, cx, cy)
+        val fm = p.fontMetrics
+        val baselineShift = -(fm.ascent + fm.descent) * 0.5f
+        lines.forEachIndexed { idx, line ->
+            canvas.drawText(line, cx, startY + idx * lineStep + baselineShift, p)
+        }
+        canvas.restore()
     }
 
     private fun drawGothamInline(
@@ -377,34 +552,20 @@ object ClockStyleRenderer {
         val innerCut = digitW * 0.088f
 
         val outerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = c1
-            style = Paint.Style.STROKE
-            strokeWidth = outerStroke
-            strokeCap = Paint.Cap.SQUARE
-            strokeJoin = Paint.Join.MITER
+            color = c1; style = Paint.Style.STROKE; strokeWidth = outerStroke
+            strokeCap = Paint.Cap.SQUARE; strokeJoin = Paint.Join.MITER
         }
         val clearPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.TRANSPARENT
-            style = Paint.Style.STROKE
-            strokeWidth = innerCut
-            strokeCap = Paint.Cap.SQUARE
-            strokeJoin = Paint.Join.MITER
+            color = Color.TRANSPARENT; style = Paint.Style.STROKE; strokeWidth = innerCut
+            strokeCap = Paint.Cap.SQUARE; strokeJoin = Paint.Join.MITER
             xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
         }
-        val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = c1
-            style = Paint.Style.FILL
-        }
+        val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = c1; style = Paint.Style.FILL }
 
         val pad = outerStroke * 1.2f
-        val saveId = canvas.saveLayer(
-            startX - pad, startY - pad,
-            startX + totalW + pad, startY + totalH + pad,
-            null
-        )
+        val saveId = canvas.saveLayer(startX - pad, startY - pad, startX + totalW + pad, startY + totalH + pad, null)
 
-        val rows = listOf(hh, mm, ss)
-        rows.forEachIndexed { rIdx, pair ->
+        listOf(hh, mm, ss).forEachIndexed { rIdx, pair ->
             val ry = startY + rIdx * (digitH + rowGap)
             for (cIdx in 0..1) {
                 val ch = pair.getOrNull(cIdx) ?: '0'
@@ -412,7 +573,6 @@ object ClockStyleRenderer {
                 val path = buildGothamDigitPath(ch, rx, ry, digitW, digitH)
                 canvas.drawPath(path, outerPaint)
                 canvas.drawPath(path, clearPaint)
-
                 val barY = ry + digitH + outerStroke * 0.34f
                 val barH = outerStroke * 0.24f
                 canvas.drawRect(rx, barY, rx + digitW, barY + barH, barPaint)
@@ -421,10 +581,10 @@ object ClockStyleRenderer {
         canvas.restoreToCount(saveId)
 
         if (info.isNotEmpty()) {
+            val maxSz = maxOf(10f, w * 0.055f)
+            val minSz = minOf(maxSz, maxOf(8f, w * 0.025f))
             val gothamDatePaint = Paint(infoPaint).apply {
                 typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
-                val maxSz = maxOf(10f, w * 0.055f)
-                val minSz = minOf(maxSz, maxOf(8f, w * 0.025f))
                 textSize = (w * 0.036f * cfg.sizeFactor).coerceIn(minSz, maxSz)
                 letterSpacing = 0.16f
             }
@@ -438,118 +598,29 @@ object ClockStyleRenderer {
 
     private fun buildGothamDigitPath(ch: Char, x: Float, y: Float, w: Float, h: Float): Path {
         val p = Path()
-        val l = x + w * 0.12f
-        val r = x + w * 0.88f
-        val t = y + h * 0.10f
-        val m = y + h * 0.50f
-        val b = y + h * 0.88f
+        val l = x + w * 0.12f; val r = x + w * 0.88f
+        val t = y + h * 0.10f; val m = y + h * 0.50f; val b = y + h * 0.88f
         val cx = x + w * 0.52f
-
         when (ch) {
-            '0' -> {
-                p.moveTo(l, t); p.lineTo(r, t); p.lineTo(r, b); p.lineTo(l, b); p.close()
-            }
-            '1' -> {
-                p.moveTo(l + w * 0.08f, t + h * 0.10f)
-                p.lineTo(cx, t)
-                p.lineTo(cx, b)
-                p.moveTo(l, b)
-                p.lineTo(r, b)
-            }
-            '2' -> {
-                p.moveTo(l, t + h * 0.08f)
-                p.lineTo(l, t)
-                p.lineTo(r, t)
-                p.lineTo(r, m)
-                p.lineTo(l, m)
-                p.lineTo(l, b)
-                p.lineTo(r, b)
-            }
-            '3' -> {
-                p.moveTo(l, t); p.lineTo(r, t); p.lineTo(r, b); p.lineTo(l, b)
-                p.moveTo(l + w * 0.16f, m); p.lineTo(r, m)
-            }
-            '4' -> {
-                p.moveTo(r - w * 0.12f, b)
-                p.lineTo(r - w * 0.12f, t)
-                p.lineTo(l, m + h * 0.08f)
-                p.lineTo(r, m + h * 0.08f)
-            }
-            '5' -> {
-                p.moveTo(r, t); p.lineTo(l, t); p.lineTo(l, m); p.lineTo(r, m); p.lineTo(r, b); p.lineTo(l, b)
-            }
-            '6' -> {
-                p.moveTo(r, t); p.lineTo(l, t); p.lineTo(l, b); p.lineTo(r, b); p.lineTo(r, m); p.lineTo(l, m)
-            }
-            '7' -> {
-                p.moveTo(l, t); p.lineTo(r, t); p.lineTo(cx - w * 0.08f, b)
-            }
-            '8' -> {
-                p.moveTo(l, t); p.lineTo(r, t); p.lineTo(r, b); p.lineTo(l, b); p.close()
-                p.moveTo(l, m); p.lineTo(r, m)
-            }
-            '9' -> {
-                p.moveTo(l, b); p.lineTo(r, b); p.lineTo(r, t); p.lineTo(l, t); p.lineTo(l, m); p.lineTo(r, m)
-            }
+            '0' -> { p.moveTo(l, t); p.lineTo(r, t); p.lineTo(r, b); p.lineTo(l, b); p.close() }
+            '1' -> { p.moveTo(l + w * 0.08f, t + h * 0.10f); p.lineTo(cx, t); p.lineTo(cx, b); p.moveTo(l, b); p.lineTo(r, b) }
+            '2' -> { p.moveTo(l, t + h * 0.08f); p.lineTo(l, t); p.lineTo(r, t); p.lineTo(r, m); p.lineTo(l, m); p.lineTo(l, b); p.lineTo(r, b) }
+            '3' -> { p.moveTo(l, t); p.lineTo(r, t); p.lineTo(r, b); p.lineTo(l, b); p.moveTo(l + w * 0.16f, m); p.lineTo(r, m) }
+            '4' -> { p.moveTo(r - w * 0.12f, b); p.lineTo(r - w * 0.12f, t); p.lineTo(l, m + h * 0.08f); p.lineTo(r, m + h * 0.08f) }
+            '5' -> { p.moveTo(r, t); p.lineTo(l, t); p.lineTo(l, m); p.lineTo(r, m); p.lineTo(r, b); p.lineTo(l, b) }
+            '6' -> { p.moveTo(r, t); p.lineTo(l, t); p.lineTo(l, b); p.lineTo(r, b); p.lineTo(r, m); p.lineTo(l, m) }
+            '7' -> { p.moveTo(l, t); p.lineTo(r, t); p.lineTo(cx - w * 0.08f, b) }
+            '8' -> { p.moveTo(l, t); p.lineTo(r, t); p.lineTo(r, b); p.lineTo(l, b); p.close(); p.moveTo(l, m); p.lineTo(r, m) }
+            '9' -> { p.moveTo(l, b); p.lineTo(r, b); p.lineTo(r, t); p.lineTo(l, t); p.lineTo(l, m); p.lineTo(r, m) }
         }
         return p
-    }
-
-    private fun drawFluxCustomText(
-        canvas: Canvas, w: Int, h: Int,
-        cfg: ClockConfig, primaryColor: Int
-    ) {
-        val text = cfg.customText.trim().uppercase(Locale.getDefault())
-        if (text.isEmpty()) return
-
-        var sx = 0.92f
-        var sy = 1.22f
-        var isOutline = false
-        val tf = when (cfg.customTextFontId) {
-            1 -> { sx = 0.78f; sy = 1.40f; Typeface.create("sans-serif-condensed", Typeface.BOLD) }
-            2 -> { sx = 0.85f; sy = 1.35f; Typeface.create("sans-serif-thin", Typeface.NORMAL) }
-            3 -> { sx = 0.96f; sy = 1.12f; Typeface.create(Typeface.SERIF, Typeface.BOLD) }
-            4 -> { sx = 0.95f; sy = 1.10f; Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) }
-            5 -> { sx = 0.95f; sy = 1.18f; Typeface.create("sans-serif-black", Typeface.BOLD_ITALIC) }
-            6 -> { sx = 1.18f; sy = 1.02f; Typeface.create("sans-serif-black", Typeface.BOLD) }
-            7 -> { isOutline = true; sx = 0.94f; sy = 1.22f; Typeface.create("sans-serif-black", Typeface.BOLD) }
-            8 -> loadImportedTypeface(cfg.customFontPath) ?: Typeface.create("sans-serif-black", Typeface.BOLD)
-            else -> Typeface.create("sans-serif-black", Typeface.BOLD)
-        }
-
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = applyAlpha(primaryColor, 220)
-            typeface = tf
-            textAlign = Paint.Align.CENTER
-            textSize = w * 0.21f * cfg.customTextSize.coerceIn(0.45f, 1.90f)
-            letterSpacing = 0.04f
-            if (isOutline) {
-                style = Paint.Style.STROKE
-                strokeWidth = w * 0.0085f * cfg.customTextSize.coerceIn(0.6f, 1.5f)
-            }
-        }
-
-        val cx = w * cfg.customTextX.coerceIn(0.10f, 0.90f)
-        val cy = h * cfg.customTextY.coerceIn(0.12f, 0.90f)
-        val lines = text.split("\n").take(3)
-        val lineStep = p.textSize * 0.96f
-        val startY = cy - ((lines.size - 1) * lineStep) * 0.5f
-
-        canvas.save()
-        canvas.scale(sx, sy, cx, cy)
-        val fm = p.fontMetrics
-        val baselineShift = -(fm.ascent + fm.descent) * 0.5f
-        lines.forEachIndexed { idx, line ->
-            canvas.drawText(line, cx, startY + idx * lineStep + baselineShift, p)
-        }
-        canvas.restore()
     }
 
     private fun drawCustomSpecClock(
         canvas: Canvas, w: Int, cx: Float, cy: Float,
         hh: String, mm: String, ss: String, info: String,
         cfg: ClockConfig, spec: CustomClockSpec, userTf: Typeface,
-        baseColor: Int, c1: Int, c2: Int, infoPaint: Paint
+        baseColor: Int, c1: Int, c2: Int, infoPaint: Paint, alphaScale: Float
     ) {
         val tf = if (cfg.fontId == 4) userTf else when (spec.fontFamily) {
             "sans" -> Typeface.create("sans-serif", Typeface.BOLD)
@@ -590,7 +661,7 @@ object ClockStyleRenderer {
             }
             "fade" -> {
                 val halfH = p1.textSize * 0.9f
-                p1.shader = LinearGradient(cx, cy - halfH * 0.6f, cx, cy + halfH * 0.6f, applyAlpha(baseColor, 245), applyAlpha(baseColor, 20), Shader.TileMode.CLAMP)
+                p1.shader = LinearGradient(cx, cy - halfH * 0.6f, cx, cy + halfH * 0.6f, applyAlpha(baseColor, (245 * alphaScale).toInt()), applyAlpha(baseColor, (20 * alphaScale).toInt()), Shader.TileMode.CLAMP)
                 val fm = p1.fontMetrics; val base = cy - (fm.ascent + fm.descent) * 0.5f
                 canvas.save(); canvas.scale(spec.scaleX, spec.scaleY, cx, cy); canvas.drawText("$hh$sep$mm", cx, base, p1); canvas.restore()
                 drawInfoAt(canvas, cx, cy, p1.textSize * 0.85f, info, cfg.datePos, infoPaint)
@@ -703,10 +774,11 @@ object ClockStyleRenderer {
         drawInfoAt(canvas, cx, cy, lines.size * lineH * 0.55f + step, info, cfg.datePos, infoPaint)
     }
 
-    private fun drawCyberHud(canvas: Canvas, w: Int, cx: Float, cy: Float, hh: String, mm: String, info: String, cfg: ClockConfig, tf: Typeface, c1: Int, infoPaint: Paint) {
-        val accent = if (cfg.colorInt == Color.WHITE && !cfg.autoColor) Color.parseColor("#FFD600") else c1
+    private fun drawCyberHud(canvas: Canvas, w: Int, cx: Float, cy: Float, hh: String, mm: String, info: String, cfg: ClockConfig, tf: Typeface, c1: Int, infoPaint: Paint, alphaScale: Float) {
+        val rawAccent = if (cfg.colorInt == Color.WHITE && !cfg.autoColor) Color.parseColor("#FFD600") else c1
+        val accent = applyAlpha(rawAccent, (245 * alphaScale).toInt().coerceIn(20, 255))
         val textP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent; typeface = tf; textAlign = Paint.Align.CENTER; textSize = w * 0.25f * cfg.sizeFactor; letterSpacing = 0.05f }
-        val boxP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = applyAlpha(accent, 195); style = Paint.Style.STROKE; strokeWidth = w * 0.0055f }
+        val boxP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = applyAlpha(rawAccent, (195 * alphaScale).toInt().coerceIn(18, 220)); style = Paint.Style.STROKE; strokeWidth = w * 0.0055f }
         val dashP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent; style = Paint.Style.FILL }
         val boxW = w * 0.72f * cfg.sizeFactor.coerceIn(0.75f, 1.18f); val boxH = textP.textSize * 1.28f
         val left = cx - boxW * 0.5f; val right = cx + boxW * 0.5f; val top = cy - boxH * 0.5f; val bottom = cy + boxH * 0.5f; val cut = boxH * 0.18f
@@ -723,7 +795,7 @@ object ClockStyleRenderer {
         val radius = w * 0.30f * cfg.sizeFactor
         val tickP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = c2; strokeCap = Paint.Cap.ROUND }
         val majorP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = c1; strokeCap = Paint.Cap.ROUND; strokeWidth = w * 0.009f }
-        val accentDotP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#FF3B5C"); style = Paint.Style.FILL }
+        val accentDotP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = applyAlpha(Color.parseColor("#FF3B5C"), Color.alpha(c1)); style = Paint.Style.FILL }
         for (i in 0 until 60) {
             val angle = (i * 6.0 - 90.0) * PI / 180.0; val isMajor = i % 5 == 0
             val inner = radius * if (isMajor) 0.68f else 0.80f; val outer = radius
@@ -761,20 +833,20 @@ object ClockStyleRenderer {
         drawInfoAt(canvas, cx, cy, p1.textSize * 0.92f, info, cfg.datePos, infoPaint)
     }
 
-    private fun drawTallFade(canvas: Canvas, w: Int, cx: Float, cy: Float, hh: String, mm: String, info: String, cfg: ClockConfig, tf: Typeface, baseColor: Int, infoPaint: Paint) {
+    private fun drawTallFade(canvas: Canvas, w: Int, cx: Float, cy: Float, hh: String, mm: String, info: String, cfg: ClockConfig, tf: Typeface, baseColor: Int, infoPaint: Paint, alphaScale: Float) {
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = tf; textAlign = Paint.Align.CENTER; textSize = w * 0.40f * cfg.sizeFactor; letterSpacing = -0.05f }
         val halfH = p.textSize * 0.95f
-        p.shader = LinearGradient(cx, cy - halfH * 0.65f, cx, cy + halfH * 0.65f, applyAlpha(baseColor, 245), applyAlpha(baseColor, 18), Shader.TileMode.CLAMP)
+        p.shader = LinearGradient(cx, cy - halfH * 0.65f, cx, cy + halfH * 0.65f, applyAlpha(baseColor, (245 * alphaScale).toInt()), applyAlpha(baseColor, (18 * alphaScale).toInt()), Shader.TileMode.CLAMP)
         val fm = p.fontMetrics; val base = cy - (fm.ascent + fm.descent) * 0.5f
         canvas.save(); canvas.scale(0.66f, 1.85f, cx, cy); canvas.drawText("$hh$mm", cx, base, p); canvas.restore()
         drawInfoAt(canvas, cx, cy, p.textSize * 0.88f, info, cfg.datePos, infoPaint)
     }
 
-    private fun drawMirrorReflect(canvas: Canvas, w: Int, cx: Float, cy: Float, hh: String, mm: String, info: String, cfg: ClockConfig, tf: Typeface, c1: Int, infoPaint: Paint) {
+    private fun drawMirrorReflect(canvas: Canvas, w: Int, cx: Float, cy: Float, hh: String, mm: String, info: String, cfg: ClockConfig, tf: Typeface, c1: Int, infoPaint: Paint, alphaScale: Float) {
         val pTop = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = c1; typeface = tf; textAlign = Paint.Align.CENTER; textSize = w * 0.34f * cfg.sizeFactor; letterSpacing = -0.04f }
         val horizonY = cy + pTop.textSize * 0.08f
         canvas.save(); canvas.scale(0.75f, 1.45f, cx, horizonY); canvas.drawText("$hh$mm", cx, horizonY - 6f, pTop); canvas.restore()
-        val pRef = Paint(pTop).apply { shader = LinearGradient(cx, horizonY, cx, horizonY + pTop.textSize * 0.9f, applyAlpha(c1, 165), applyAlpha(c1, 10), Shader.TileMode.CLAMP) }
+        val pRef = Paint(pTop).apply { shader = LinearGradient(cx, horizonY, cx, horizonY + pTop.textSize * 0.9f, applyAlpha(c1, (165 * alphaScale).toInt()), applyAlpha(c1, (10 * alphaScale).toInt()), Shader.TileMode.CLAMP) }
         canvas.save(); canvas.scale(0.75f, -0.95f, cx, horizonY); canvas.drawText("$hh$mm", cx, horizonY - 10f, pRef); canvas.restore()
         drawInfoAt(canvas, cx, cy, pTop.textSize * 1.15f, info, cfg.datePos, infoPaint)
     }
@@ -801,5 +873,5 @@ object ClockStyleRenderer {
         }
     }
 
-    private fun applyAlpha(color: Int, alpha: Int): Int = Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color))
+    private fun applyAlpha(color: Int, alpha: Int): Int = Color.argb(alpha.coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
 }

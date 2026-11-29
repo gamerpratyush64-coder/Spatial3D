@@ -34,6 +34,8 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
     @Volatile var needsReload = true
     @Volatile var useVideoBg = false
     @Volatile var useSeparateHome = false
+    @Volatile var antiShimmerEnabled = true
+    @Volatile var liteMaskRam = true
 
     @Volatile var clockConfig = ClockConfig()
     @Volatile var transitionConfig = TransitionConfig()
@@ -41,15 +43,19 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
     @Volatile var clockAlpha = 0f
     @Volatile var needsClockRedraw = true
 
-    // 0f = Lockscreen, 1f = Homescreen
     @Volatile var targetTransition = 0f
     @Volatile var transitionProgress = 0f
     private var lastFrameMs = 0L
 
+    var onRequestAnotherFrame: (() -> Unit)? = null
+
+    private var singleProgram = 0
     private var dualProgram = 0
     private var videoProgram = 0
-    private val textures = IntArray(5)       // 0=lockBg, 1=lockPhoto, 2=lockMask, 3=behindOverlay, 4=frontOverlay
-    private val homeTextures = IntArray(3)   // 0=homeBg, 1=homePhoto, 2=homeMask
+    private var supportsNpotMipmap = false
+
+    private val lockTextures = IntArray(5) // 0=bg, 1=photo, 2=mask, 3=behindOverlay, 4=frontOverlay
+    private val homeTextures = IntArray(5) // 0=bg, 1=photo, 2=mask, 3=behindText, 4=frontText
     private var hasLockTextures = false
     private var hasHomeTextures = false
 
@@ -87,17 +93,75 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         }
     """.trimIndent()
 
-    // Dual-layer GPU shader: renders Lockscreen 3D + Flux Clock AND Homescreen 3D with smooth transitions
+    // Steady-state single screen shader (5 samplers — fast, crisp, full behind+front depth for both Lock and Home!)
+    private val singleFragmentShader = """
+        precision mediump float;
+        uniform sampler2D uBg;
+        uniform sampler2D uPhoto;
+        uniform sampler2D uMask;
+        uniform sampler2D uBehind;
+        uniform sampler2D uFront;
+
+        uniform vec2 uScale;
+        uniform vec2 uOffset;
+        uniform float uIntensity;
+        uniform float uZoom;
+        uniform float uOverlayAlpha;
+        uniform float uAntiShimmer;
+
+        varying vec2 vScreenUV;
+
+        float sampleMaskAA(vec2 uv) {
+            float c = texture2D(uMask, uv).r;
+            if (uAntiShimmer < 0.5) {
+                return smoothstep(0.08, 0.92, c);
+            }
+            float d = 0.0012;
+            float avg = c * 0.40 +
+                texture2D(uMask, clamp(uv + vec2(d, 0.0), 0.001, 0.999)).r * 0.15 +
+                texture2D(uMask, clamp(uv - vec2(d, 0.0), 0.001, 0.999)).r * 0.15 +
+                texture2D(uMask, clamp(uv + vec2(0.0, d), 0.001, 0.999)).r * 0.15 +
+                texture2D(uMask, clamp(uv - vec2(0.0, d), 0.001, 0.999)).r * 0.15;
+            return smoothstep(0.10, 0.90, avg);
+        }
+
+        void main() {
+            vec2 texUV = (vScreenUV - 0.5) * uScale + 0.5;
+            vec2 uv = (texUV - 0.5) / uZoom + 0.5;
+            vec2 bgUV = clamp(uv + uOffset * vec2(uIntensity * 0.30, uIntensity * 0.18), 0.001, 0.999);
+            vec2 ovUV = clamp(vScreenUV - uOffset * vec2(uIntensity * 0.16, uIntensity * 0.10), 0.001, 0.999);
+            vec2 fgUV = clamp(uv - uOffset * vec2(uIntensity * 0.62, uIntensity * 0.38), 0.001, 0.999);
+            vec2 shadowUV = clamp(fgUV + uOffset * vec2(uIntensity * 0.14, uIntensity * 0.09), 0.001, 0.999);
+
+            vec3 bgColor = texture2D(uBg, bgUV).rgb;
+            vec4 behindTex = texture2D(uBehind, ovUV);
+            vec4 frontTex = texture2D(uFront, ovUV);
+            vec3 fgColor = texture2D(uPhoto, fgUV).rgb;
+            float fgAlpha = sampleMaskAA(fgUV);
+            float shadowMask = texture2D(uMask, shadowUV).r;
+
+            float bAlpha = behindTex.a * uOverlayAlpha;
+            vec3 midLayer = bgColor * (1.0 - bAlpha) + behindTex.rgb * uOverlayAlpha;
+            vec3 shadedMid = mix(midLayer, midLayer * 0.88, shadowMask * (1.0 - fgAlpha) * 0.32);
+            vec3 scene = mix(shadedMid, fgColor, fgAlpha);
+
+            float fAlpha = frontTex.a * uOverlayAlpha;
+            vec3 finalColor = scene * (1.0 - fAlpha) + frontTex.rgb * uOverlayAlpha;
+            gl_FragColor = vec4(finalColor, 1.0);
+        }
+    """.trimIndent()
+
+    // Lock->Home Transition shader (strictly 8 samplers max for 100% GLES 2.0 compatibility)
     private val dualFragmentShader = """
         precision mediump float;
         uniform sampler2D uLockBg;
         uniform sampler2D uLockPhoto;
         uniform sampler2D uLockMask;
-        uniform sampler2D uClock;
-        uniform sampler2D uFrontOverlay;
+        uniform sampler2D uLockBehind;
         uniform sampler2D uHomeBg;
         uniform sampler2D uHomePhoto;
         uniform sampler2D uHomeMask;
+        uniform sampler2D uHomeBehind;
 
         uniform vec2 uLockScale;
         uniform vec2 uHomeScale;
@@ -105,14 +169,12 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         uniform float uIntensity;
         uniform float uZoom;
         uniform float uClockAlpha;
-        uniform float uClockBehind;
 
-        uniform float uTrans;        // 0.0 = Lockscreen, 1.0 = Homescreen
-        uniform float uTransMode;    // 0=Crossfade, 1=ZoomDive, 2=SlideUp, 3=RadialWipe, 4=BlurMorph, 5=SplitCurtain
+        uniform float uTrans;
+        uniform float uTransMode;
         uniform float uTransZoom;
         uniform vec2 uTransSlide;
         uniform float uTransBlur;
-        uniform float uHasDual;
 
         varying vec2 vScreenUV;
 
@@ -120,102 +182,70 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             vec2 texUV = (screenUV - 0.5) * uLockScale + 0.5;
             vec2 uv = (texUV - 0.5) / uZoom + 0.5;
             vec2 bgUV = clamp(uv + uOffset * vec2(uIntensity * 0.30, uIntensity * 0.18), 0.001, 0.999);
-            vec2 clockUV = clamp(screenUV - uOffset * vec2(uIntensity * 0.16, uIntensity * 0.10), 0.001, 0.999);
+            vec2 ovUV = clamp(screenUV - uOffset * vec2(uIntensity * 0.16, uIntensity * 0.10), 0.001, 0.999);
             vec2 fgUV = clamp(uv - uOffset * vec2(uIntensity * 0.62, uIntensity * 0.38), 0.001, 0.999);
-            vec2 shadowUV = clamp(fgUV + uOffset * vec2(uIntensity * 0.14, uIntensity * 0.09), 0.001, 0.999);
 
             vec3 bgColor = texture2D(uLockBg, bgUV).rgb;
-            vec4 behindTex = texture2D(uClock, clockUV);
-            vec4 frontTex = texture2D(uFrontOverlay, clockUV);
+            vec4 behindTex = texture2D(uLockBehind, ovUV);
             vec3 fgColor = texture2D(uLockPhoto, fgUV).rgb;
-            float fgAlpha = smoothstep(0.08, 0.92, texture2D(uLockMask, fgUV).r);
-            float shadowMask = texture2D(uLockMask, shadowUV).r;
+            float fgAlpha = smoothstep(0.10, 0.90, texture2D(uLockMask, fgUV).r);
 
             float bAlpha = behindTex.a * uClockAlpha;
             vec3 midLayer = bgColor * (1.0 - bAlpha) + behindTex.rgb * uClockAlpha;
-            vec3 shadedMid = mix(midLayer, midLayer * 0.88, shadowMask * (1.0 - fgAlpha) * 0.32);
-            vec3 scene = mix(shadedMid, fgColor, fgAlpha);
-
-            float fAlpha = frontTex.a * uClockAlpha;
-            return scene * (1.0 - fAlpha) + frontTex.rgb * uClockAlpha;
+            return mix(midLayer, fgColor, fgAlpha);
         }
 
         vec3 sampleHome(vec2 screenUV) {
             vec2 texUV = (screenUV - 0.5) * uHomeScale + 0.5;
             vec2 uv = (texUV - 0.5) / uZoom + 0.5;
             vec2 bgUV = clamp(uv + uOffset * vec2(uIntensity * 0.30, uIntensity * 0.18), 0.001, 0.999);
+            vec2 ovUV = clamp(screenUV - uOffset * vec2(uIntensity * 0.16, uIntensity * 0.10), 0.001, 0.999);
             vec2 fgUV = clamp(uv - uOffset * vec2(uIntensity * 0.62, uIntensity * 0.38), 0.001, 0.999);
-            vec2 shadowUV = clamp(fgUV + uOffset * vec2(uIntensity * 0.14, uIntensity * 0.09), 0.001, 0.999);
 
             vec3 bgColor = texture2D(uHomeBg, bgUV).rgb;
+            vec4 behindTex = texture2D(uHomeBehind, ovUV);
             vec3 fgColor = texture2D(uHomePhoto, fgUV).rgb;
-            float fgAlpha = smoothstep(0.08, 0.92, texture2D(uHomeMask, fgUV).r);
-            float shadowMask = texture2D(uHomeMask, shadowUV).r;
+            float fgAlpha = smoothstep(0.10, 0.90, texture2D(uHomeMask, fgUV).r);
 
-            vec3 shadedBg = mix(bgColor, bgColor * 0.88, shadowMask * (1.0 - fgAlpha) * 0.32);
-            return mix(shadedBg, fgColor, fgAlpha);
+            float bAlpha = behindTex.a;
+            vec3 midLayer = bgColor * (1.0 - bAlpha) + behindTex.rgb;
+            return mix(midLayer, fgColor, fgAlpha);
         }
 
         void main() {
-            if (uHasDual < 0.5 || uTrans <= 0.001) {
-                gl_FragColor = vec4(sampleLock(vScreenUV), 1.0);
-                return;
-            }
-            if (uTrans >= 0.999) {
-                gl_FragColor = vec4(sampleHome(vScreenUV), 1.0);
-                return;
-            }
-
-            float t = uTrans * uTrans * (3.0 - 2.0 * uTrans); // smoothstep ease
+            float t = uTrans * uTrans * (3.0 - 2.0 * uTrans);
             vec3 finalColor;
 
             if (uTransMode < 0.5) {
-                // 0: Crossfade
                 finalColor = mix(sampleLock(vScreenUV), sampleHome(vScreenUV), t);
             } else if (uTransMode < 1.5) {
-                // 1: Zoom Dive (OxygenOS / HyperOS style)
                 float z = max(0.08, uTransZoom);
                 vec2 lockUV = (vScreenUV - 0.5) / (1.0 + t * z) + 0.5 + uTransSlide * t * 0.2;
                 vec2 homeUV = (vScreenUV - 0.5) * (1.0 + (1.0 - t) * z * 0.65) + 0.5;
                 finalColor = mix(sampleLock(clamp(lockUV, 0.001, 0.999)), sampleHome(clamp(homeUV, 0.001, 0.999)), t);
             } else if (uTransMode < 2.5) {
-                // 2: Slide Up
                 vec2 lockUV = vScreenUV + vec2(uTransSlide.x * t, t);
                 vec2 homeUV = (vScreenUV - 0.5) * (1.0 + (1.0 - t) * 0.08) + 0.5;
                 if (lockUV.y <= 1.0 && lockUV.y >= 0.0) {
-                    vec3 lCol = sampleLock(clamp(lockUV, 0.001, 0.999));
-                    vec3 hCol = sampleHome(clamp(homeUV, 0.001, 0.999));
-                    finalColor = mix(lCol, hCol, smoothstep(0.75, 1.0, t));
+                    finalColor = mix(sampleLock(clamp(lockUV, 0.001, 0.999)), sampleHome(clamp(homeUV, 0.001, 0.999)), smoothstep(0.75, 1.0, t));
                 } else {
                     finalColor = sampleHome(clamp(homeUV, 0.001, 0.999));
                 }
             } else if (uTransMode < 3.5) {
-                // 3: Radial Wipe (Circular reveal from center)
                 float d = length((vScreenUV - 0.5) * vec2(0.65, 1.0));
                 float edge = t * 0.92;
                 float mask = smoothstep(edge - 0.08, edge + 0.08, d);
                 finalColor = mix(sampleHome(vScreenUV), sampleLock(vScreenUV), mask);
             } else if (uTransMode < 4.5) {
-                // 4: Blur & Morph
                 float b = sin(t * 3.14159) * (0.014 + uTransBlur * 0.02);
-                vec3 lCol = (sampleLock(clamp(vScreenUV + vec2(b, 0.0), 0.001, 0.999)) +
-                             sampleLock(clamp(vScreenUV - vec2(b, 0.0), 0.001, 0.999)) +
-                             sampleLock(clamp(vScreenUV + vec2(0.0, b), 0.001, 0.999)) +
-                             sampleLock(clamp(vScreenUV - vec2(0.0, b), 0.001, 0.999))) * 0.25;
-                vec3 hCol = (sampleHome(clamp(vScreenUV + vec2(b, 0.0), 0.001, 0.999)) +
-                             sampleHome(clamp(vScreenUV - vec2(b, 0.0), 0.001, 0.999)) +
-                             sampleHome(clamp(vScreenUV + vec2(0.0, b), 0.001, 0.999)) +
-                             sampleHome(clamp(vScreenUV - vec2(0.0, b), 0.001, 0.999))) * 0.25;
+                vec3 lCol = (sampleLock(clamp(vScreenUV + vec2(b, 0.0), 0.001, 0.999)) + sampleLock(clamp(vScreenUV - vec2(b, 0.0), 0.001, 0.999))) * 0.5;
+                vec3 hCol = (sampleHome(clamp(vScreenUV + vec2(b, 0.0), 0.001, 0.999)) + sampleHome(clamp(vScreenUV - vec2(b, 0.0), 0.001, 0.999))) * 0.5;
                 finalColor = mix(lCol, hCol, t);
             } else {
-                // 5: Split Curtain
                 float dx = abs(vScreenUV.x - 0.5);
                 float split = t * 0.55;
                 float mask = smoothstep(split - 0.04, split + 0.04, dx);
-                vec2 shiftedLockUV = vec2(
-                    vScreenUV.x < 0.5 ? vScreenUV.x + split : vScreenUV.x - split,
-                    vScreenUV.y
-                );
+                vec2 shiftedLockUV = vec2(vScreenUV.x < 0.5 ? vScreenUV.x + split : vScreenUV.x - split, vScreenUV.y);
                 finalColor = mix(sampleHome(vScreenUV), sampleLock(clamp(shiftedLockUV, 0.001, 0.999)), mask);
             }
 
@@ -255,10 +285,14 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES20.glClearColor(0.05f, 0.06f, 0.08f, 1f)
+        val ext = GLES20.glGetString(GLES20.GL_EXTENSIONS) ?: ""
+        supportsNpotMipmap = ext.contains("GL_OES_texture_npot")
+
+        singleProgram = createProgram(vertexShaderCode, singleFragmentShader)
         dualProgram = createProgram(vertexShaderCode, dualFragmentShader)
         videoProgram = createProgram(vertexShaderCode, videoFragmentShader)
-        GLES20.glGenTextures(5, textures, 0)
-        GLES20.glGenTextures(3, homeTextures, 0)
+        GLES20.glGenTextures(5, lockTextures, 0)
+        GLES20.glGenTextures(5, homeTextures, 0)
 
         val vTex = IntArray(1)
         GLES20.glGenTextures(1, vTex, 0)
@@ -269,7 +303,12 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
 
-        videoSurfaceTexture = SurfaceTexture(videoTexId).apply { setOnFrameAvailableListener { videoFrameAvailable = true } }
+        videoSurfaceTexture = SurfaceTexture(videoTexId).apply {
+            setOnFrameAvailableListener {
+                videoFrameAvailable = true
+                onRequestAnotherFrame?.invoke()
+            }
+        }
         videoSurface = Surface(videoSurfaceTexture)
         lastFrameMs = SystemClock.uptimeMillis()
         needsReload = true
@@ -300,22 +339,22 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         val currentKey = SimpleDateFormat(fmt, Locale.getDefault()).format(Date())
         if (needsClockRedraw || currentKey != lastTimeKey) {
             lastTimeKey = currentKey
-            updateClockTexture()
+            updateOverlayTextures()
             needsClockRedraw = false
         }
 
-        // Smooth transition animation driven by configured durationMs
         val dur = transitionConfig.durationMs.coerceIn(200, 2000).toFloat()
         val step = dtMs / dur
         val tDiff = targetTransition - transitionProgress
+        val animatingTrans = abs(tDiff) > 0.001f
         transitionProgress = if (abs(tDiff) <= step) targetTransition else transitionProgress + (if (tDiff > 0f) step else -step)
 
         val cDiff = targetClockAlpha - clockAlpha
-        clockAlpha = if (abs(cDiff) < 0.01f) targetClockAlpha else clockAlpha + cDiff * 0.22f
+        val animatingClock = abs(cDiff) > 0.01f
+        clockAlpha = if (!animatingClock) targetClockAlpha else clockAlpha + cDiff * 0.22f
 
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
         val effectiveZoom = (1.0f + intensity * 1.45f).coerceIn(1.02f, 1.09f)
-        val hasClockOrText = clockConfig.enabled || clockConfig.customText.isNotBlank()
 
         if (useVideoBg && mediaPlayer != null) {
             if (videoFrameAvailable) {
@@ -330,15 +369,15 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             GLES20.glUniform2f(GLES20.glGetUniformLocation(videoProgram, "uOffset"), tiltX, tiltY)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uIntensity"), intensity)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uZoom"), effectiveZoom)
-            GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uClockAlpha"), if (hasClockOrText) clockAlpha else 0f)
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uClockAlpha"), clockAlpha)
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
             GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, videoTexId)
             GLES20.glUniform1i(GLES20.glGetUniformLocation(videoProgram, "uVideoBg"), 0)
             GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures[3])
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, lockTextures[3])
             GLES20.glUniform1i(GLES20.glGetUniformLocation(videoProgram, "uClock"), 1)
             GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures[4])
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, lockTextures[4])
             GLES20.glUniform1i(GLES20.glGetUniformLocation(videoProgram, "uFrontOverlay"), 2)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
             return
@@ -346,46 +385,82 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
 
         if (!hasLockTextures) return
 
-        GLES20.glUseProgram(dualProgram)
-        bindQuad(dualProgram)
-
-        val lScaleX = if (lockRatio > screenRatio) screenRatio / lockRatio else 1f
-        val lScaleY = if (lockRatio < screenRatio) lockRatio / screenRatio else 1f
-        val hScaleX = if (homeRatio > screenRatio) screenRatio / homeRatio else 1f
-        val hScaleY = if (homeRatio < screenRatio) homeRatio / screenRatio else 1f
-
-        GLES20.glUniform2f(GLES20.glGetUniformLocation(dualProgram, "uLockScale"), lScaleX, lScaleY)
-        GLES20.glUniform2f(GLES20.glGetUniformLocation(dualProgram, "uHomeScale"), hScaleX, hScaleY)
-        GLES20.glUniform2f(GLES20.glGetUniformLocation(dualProgram, "uOffset"), tiltX, tiltY)
-        GLES20.glUniform1f(GLES20.glGetUniformLocation(dualProgram, "uIntensity"), intensity)
-        GLES20.glUniform1f(GLES20.glGetUniformLocation(dualProgram, "uZoom"), effectiveZoom)
-        GLES20.glUniform1f(GLES20.glGetUniformLocation(dualProgram, "uClockAlpha"), if (hasClockOrText) clockAlpha else 0f)
-        GLES20.glUniform1f(GLES20.glGetUniformLocation(dualProgram, "uClockBehind"), if (clockConfig.behindSubject) 1f else 0f)
-
         val dualEnabled = useSeparateHome && hasHomeTextures
-        GLES20.glUniform1f(GLES20.glGetUniformLocation(dualProgram, "uHasDual"), if (dualEnabled) 1f else 0f)
-        GLES20.glUniform1f(GLES20.glGetUniformLocation(dualProgram, "uTrans"), transitionProgress)
-        GLES20.glUniform1f(GLES20.glGetUniformLocation(dualProgram, "uTransMode"), transitionConfig.mode.toFloat())
-        GLES20.glUniform1f(GLES20.glGetUniformLocation(dualProgram, "uTransZoom"), transitionConfig.zoomAmount)
-        GLES20.glUniform2f(GLES20.glGetUniformLocation(dualProgram, "uTransSlide"), transitionConfig.slideX, transitionConfig.slideY)
-        GLES20.glUniform1f(GLES20.glGetUniformLocation(dualProgram, "uTransBlur"), transitionConfig.blurStrength)
 
-        bindTex(0, textures[0], "uLockBg")
-        bindTex(1, textures[1], "uLockPhoto")
-        bindTex(2, textures[2], "uLockMask")
-        bindTex(3, textures[3], "uClock")
-        bindTex(4, if (hasHomeTextures) homeTextures[0] else textures[0], "uHomeBg")
-        bindTex(5, if (hasHomeTextures) homeTextures[1] else textures[1], "uHomePhoto")
-        bindTex(6, if (hasHomeTextures) homeTextures[2] else textures[2], "uHomeMask")
-        bindTex(7, textures[4], "uFrontOverlay")
+        if (!dualEnabled || transitionProgress <= 0.001f) {
+            // Steady-state Lockscreen (or single-wallpaper mode)
+            val isHomeFallback = !dualEnabled && targetTransition > 0.5f
+            val ovAlpha = if (isHomeFallback) 1f else clockAlpha
+            val bTex = if (isHomeFallback) homeTextures[3] else lockTextures[3]
+            val fTex = if (isHomeFallback) homeTextures[4] else lockTextures[4]
+            drawSingleScreen(lockTextures[0], lockTextures[1], lockTextures[2], bTex, fTex, lockRatio, effectiveZoom, ovAlpha)
+        } else if (transitionProgress >= 0.999f) {
+            // Steady-state Homescreen (full behind + front custom text depth!)
+            drawSingleScreen(homeTextures[0], homeTextures[1], homeTextures[2], homeTextures[3], homeTextures[4], homeRatio, effectiveZoom, 1f)
+        } else {
+            // Active Lock -> Home Transition (8 samplers)
+            GLES20.glUseProgram(dualProgram)
+            bindQuad(dualProgram)
+            val lScaleX = if (lockRatio > screenRatio) screenRatio / lockRatio else 1f
+            val lScaleY = if (lockRatio < screenRatio) lockRatio / screenRatio else 1f
+            val hScaleX = if (homeRatio > screenRatio) screenRatio / homeRatio else 1f
+            val hScaleY = if (homeRatio < screenRatio) homeRatio / screenRatio else 1f
+
+            GLES20.glUniform2f(GLES20.glGetUniformLocation(dualProgram, "uLockScale"), lScaleX, lScaleY)
+            GLES20.glUniform2f(GLES20.glGetUniformLocation(dualProgram, "uHomeScale"), hScaleX, hScaleY)
+            GLES20.glUniform2f(GLES20.glGetUniformLocation(dualProgram, "uOffset"), tiltX, tiltY)
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(dualProgram, "uIntensity"), intensity)
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(dualProgram, "uZoom"), effectiveZoom)
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(dualProgram, "uClockAlpha"), clockAlpha)
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(dualProgram, "uTrans"), transitionProgress)
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(dualProgram, "uTransMode"), transitionConfig.mode.toFloat())
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(dualProgram, "uTransZoom"), transitionConfig.zoomAmount)
+            GLES20.glUniform2f(GLES20.glGetUniformLocation(dualProgram, "uTransSlide"), transitionConfig.slideX, transitionConfig.slideY)
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(dualProgram, "uTransBlur"), transitionConfig.blurStrength)
+
+            bindTex(dualProgram, 0, lockTextures[0], "uLockBg")
+            bindTex(dualProgram, 1, lockTextures[1], "uLockPhoto")
+            bindTex(dualProgram, 2, lockTextures[2], "uLockMask")
+            bindTex(dualProgram, 3, lockTextures[3], "uLockBehind")
+            bindTex(dualProgram, 4, homeTextures[0], "uHomeBg")
+            bindTex(dualProgram, 5, homeTextures[1], "uHomePhoto")
+            bindTex(dualProgram, 6, homeTextures[2], "uHomeMask")
+            bindTex(dualProgram, 7, homeTextures[3], "uHomeBehind")
+
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        }
+
+        if (animatingTrans || animatingClock) {
+            onRequestAnotherFrame?.invoke()
+        }
+    }
+
+    private fun drawSingleScreen(bg: Int, photo: Int, mask: Int, behind: Int, front: Int, ratio: Float, effectiveZoom: Float, ovAlpha: Float) {
+        GLES20.glUseProgram(singleProgram)
+        bindQuad(singleProgram)
+        val scaleX = if (ratio > screenRatio) screenRatio / ratio else 1f
+        val scaleY = if (ratio < screenRatio) ratio / screenRatio else 1f
+
+        GLES20.glUniform2f(GLES20.glGetUniformLocation(singleProgram, "uScale"), scaleX, scaleY)
+        GLES20.glUniform2f(GLES20.glGetUniformLocation(singleProgram, "uOffset"), tiltX, tiltY)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(singleProgram, "uIntensity"), intensity)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(singleProgram, "uZoom"), effectiveZoom)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(singleProgram, "uOverlayAlpha"), ovAlpha)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(singleProgram, "uAntiShimmer"), if (antiShimmerEnabled) 1f else 0f)
+
+        bindTex(singleProgram, 0, bg, "uBg")
+        bindTex(singleProgram, 1, photo, "uPhoto")
+        bindTex(singleProgram, 2, mask, "uMask")
+        bindTex(singleProgram, 3, behind, "uBehind")
+        bindTex(singleProgram, 4, front, "uFront")
 
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
     }
 
-    private fun bindTex(unit: Int, texId: Int, uniformName: String) {
+    private fun bindTex(prog: Int, unit: Int, texId: Int, uniformName: String) {
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + unit)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
-        GLES20.glUniform1i(GLES20.glGetUniformLocation(dualProgram, uniformName), unit)
+        GLES20.glUniform1i(GLES20.glGetUniformLocation(prog, uniformName), unit)
     }
 
     private fun bindQuad(prog: Int) {
@@ -413,24 +488,40 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         } catch (_: Exception) { useVideoBg = false; loadTextures() }
     }
 
-    private fun updateClockTexture() {
+    private fun updateOverlayTextures() {
         val cw = 720
         val ch = (cw / screenRatio).toInt().coerceIn(720, 1680)
+        val lockTexts = CustomTextStore.load(context, "lock")
+        val homeTexts = CustomTextStore.load(context, "home")
 
-        val behindBmp = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888)
-        val behindCanvas = Canvas(behindBmp); behindCanvas.drawColor(Color.TRANSPARENT)
-        ClockStyleRenderer.drawLayer(behindCanvas, cw, ch, clockConfig, behindPass = true, context = context)
-        uploadTexture(textures[3], behindBmp)
-        behindBmp.recycle()
+        // Lockscreen Behind & Front
+        renderOverlayToTex(lockTextures[3], cw, ch) { c ->
+            ClockStyleRenderer.drawLayer(c, cw, ch, clockConfig, behindPass = true, context = context, textItems = lockTexts)
+        }
+        renderOverlayToTex(lockTextures[4], cw, ch) { c ->
+            ClockStyleRenderer.drawLayer(c, cw, ch, clockConfig, behindPass = false, context = context, textItems = lockTexts)
+        }
 
-        val frontBmp = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888)
-        val frontCanvas = Canvas(frontBmp); frontCanvas.drawColor(Color.TRANSPARENT)
-        ClockStyleRenderer.drawLayer(frontCanvas, cw, ch, clockConfig, behindPass = false, context = context)
-        uploadTexture(textures[4], frontBmp)
-        frontBmp.recycle()
+        // Homescreen Behind & Front Custom Texts
+        renderOverlayToTex(homeTextures[3], cw, ch) { c ->
+            ClockStyleRenderer.drawTextOnlyLayer(c, cw, ch, homeTexts, clockConfig.customFontPath, behindPass = true)
+        }
+        renderOverlayToTex(homeTextures[4], cw, ch) { c ->
+            ClockStyleRenderer.drawTextOnlyLayer(c, cw, ch, homeTexts, clockConfig.customFontPath, behindPass = false)
+        }
+    }
+
+    private fun renderOverlayToTex(texId: Int, cw: Int, ch: Int, drawBlock: (Canvas) -> Unit) {
+        val bmp = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        canvas.drawColor(Color.TRANSPARENT)
+        try { drawBlock(canvas) } catch (_: Exception) {}
+        uploadTexture(texId, bmp, useMipmap = false)
+        bmp.recycle()
     }
 
     private fun loadTextures() {
+        // Full native resolution preserved — never downscales photo quality
         val opts = BitmapFactory.Options().apply { inScaled = false; inPreferredConfig = Bitmap.Config.ARGB_8888 }
 
         val photoFile = File(context.filesDir, "photo.png")
@@ -442,15 +533,13 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             val bgBmp = if (bgFile.exists()) BitmapFactory.decodeFile(bgFile.absolutePath, opts) else null
             if (photoBmp != null && depthBmp != null) {
                 lockRatio = photoBmp.width.toFloat() / photoBmp.height.toFloat()
-                uploadTexture(textures[0], bgBmp ?: photoBmp)
-                uploadTexture(textures[1], photoBmp)
-                uploadTexture(textures[2], depthBmp)
+                uploadTexture(lockTextures[0], bgBmp ?: photoBmp, useMipmap = antiShimmerEnabled)
+                uploadTexture(lockTextures[1], photoBmp, useMipmap = antiShimmerEnabled)
+                uploadMaskTexture(lockTextures[2], depthBmp)
                 hasLockTextures = true
             }
             bgBmp?.recycle(); photoBmp?.recycle(); depthBmp?.recycle()
-        } else {
-            hasLockTextures = false
-        }
+        } else hasLockTextures = false
 
         val hPhotoFile = File(context.filesDir, "home_photo.png")
         val hDepthFile = File(context.filesDir, "home_depth.png")
@@ -461,25 +550,53 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             val hb = if (hBgFile.exists()) BitmapFactory.decodeFile(hBgFile.absolutePath, opts) else null
             if (hp != null && hd != null) {
                 homeRatio = hp.width.toFloat() / hp.height.toFloat()
-                uploadTexture(homeTextures[0], hb ?: hp)
-                uploadTexture(homeTextures[1], hp)
-                uploadTexture(homeTextures[2], hd)
+                uploadTexture(homeTextures[0], hb ?: hp, useMipmap = antiShimmerEnabled)
+                uploadTexture(homeTextures[1], hp, useMipmap = antiShimmerEnabled)
+                uploadMaskTexture(homeTextures[2], hd)
                 hasHomeTextures = true
             } else hasHomeTextures = false
             hb?.recycle(); hp?.recycle(); hd?.recycle()
-        } else {
-            hasHomeTextures = false
-        }
+        } else hasHomeTextures = false
     }
 
-    private fun uploadTexture(texId: Int, bmp: Bitmap) {
+    private fun uploadMaskTexture(texId: Int, bmp: Bitmap) {
+        if (!liteMaskRam) {
+            uploadTexture(texId, bmp, useMipmap = false)
+            return
+        }
+        // Single-channel GL_LUMINANCE (4x smaller GPU RAM, zero visual quality loss, readable via .r in GLSL)
+        val w = bmp.width; val h = bmp.height; val n = w * h
+        val px = IntArray(n); bmp.getPixels(px, 0, w, 0, 0, w, h)
+        val buf = ByteBuffer.allocateDirect(n)
+        for (i in 0 until n) buf.put(Color.red(px[i]).toByte())
+        buf.position(0)
+
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
+        GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 1)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
-        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bmp, 0)
+        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_LUMINANCE, w, h, 0, GLES20.GL_LUMINANCE, GLES20.GL_UNSIGNED_BYTE, buf)
+        GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 4)
     }
+
+    private fun uploadTexture(texId: Int, bmp: Bitmap, useMipmap: Boolean) {
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
+        val canMip = useMipmap && (supportsNpotMipmap || (isPow2(bmp.width) && isPow2(bmp.height)))
+        GLES20.glTexParameteri(
+            GLES20.GL_TEXTURE_2D,
+            GLES20.GL_TEXTURE_MIN_FILTER,
+            if (canMip) GLES20.GL_LINEAR_MIPMAP_LINEAR else GLES20.GL_LINEAR
+        )
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bmp, 0)
+        if (canMip) GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D)
+    }
+
+    private fun isPow2(v: Int): Boolean = v > 0 && (v and (v - 1)) == 0
 
     private fun compileShader(type: Int, code: String): Int {
         val shader = GLES20.glCreateShader(type)

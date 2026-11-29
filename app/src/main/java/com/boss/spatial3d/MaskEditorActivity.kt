@@ -46,7 +46,7 @@ class MaskEditorActivity : AppCompatActivity() {
         btnLassoIsolate = findViewById(R.id.btnLassoIsolate)
         btnSaveMask = findViewById(R.id.btnSaveMask)
 
-        tvTitle.text = if (target == "home") "Magic Mask • Homescreen" else "Magic Mask • Lockscreen"
+        tvTitle.text = if (target == "home") "Magic Mask • Home" else "Magic Mask • Lock"
 
         findViewById<MaterialButton>(R.id.btnMaskBack).setOnClickListener { finish() }
         findViewById<MaterialButton>(R.id.btnResetZoom).setOnClickListener { maskEditorView.resetZoom() }
@@ -56,10 +56,7 @@ class MaskEditorActivity : AppCompatActivity() {
             if (maskEditorView.editAction == MaskEditorView.EditAction.ISOLATE) maskEditorView.editAction = MaskEditorView.EditAction.ADD
             updateEditorButtons()
         }
-        btnToolLasso.setOnClickListener {
-            maskEditorView.toolMode = MaskEditorView.ToolMode.LASSO
-            updateEditorButtons()
-        }
+        btnToolLasso.setOnClickListener { maskEditorView.toolMode = MaskEditorView.ToolMode.LASSO; updateEditorButtons() }
         btnToolBrush.setOnClickListener {
             maskEditorView.toolMode = MaskEditorView.ToolMode.BRUSH
             if (maskEditorView.editAction == MaskEditorView.EditAction.ISOLATE) maskEditorView.editAction = MaskEditorView.EditAction.ADD
@@ -110,15 +107,19 @@ class MaskEditorActivity : AppCompatActivity() {
         }
     }
 
+    private fun stylePill(btn: MaterialButton, selected: Boolean, activeBgHex: String = "#D0BCFF", activeTxtHex: String = "#381E72") {
+        btn.backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (selected) activeBgHex else "#2B2930"))
+        btn.setTextColor(Color.parseColor(if (selected) activeTxtHex else "#E6E1E5"))
+    }
+
     private fun updateEditorButtons() {
-        val inactive = ColorStateList.valueOf(Color.parseColor("#2C2C2E"))
-        btnToolSmart.backgroundTintList = if (maskEditorView.toolMode == MaskEditorView.ToolMode.SMART_AUTO) ColorStateList.valueOf(Color.parseColor("#9333EA")) else inactive
-        btnToolLasso.backgroundTintList = if (maskEditorView.toolMode == MaskEditorView.ToolMode.LASSO) ColorStateList.valueOf(Color.parseColor("#0284C7")) else inactive
-        btnToolBrush.backgroundTintList = if (maskEditorView.toolMode == MaskEditorView.ToolMode.BRUSH) ColorStateList.valueOf(Color.parseColor("#0284C7")) else inactive
+        stylePill(btnToolSmart, maskEditorView.toolMode == MaskEditorView.ToolMode.SMART_AUTO)
+        stylePill(btnToolLasso, maskEditorView.toolMode == MaskEditorView.ToolMode.LASSO)
+        stylePill(btnToolBrush, maskEditorView.toolMode == MaskEditorView.ToolMode.BRUSH)
 
         val action = maskEditorView.editAction
-        btnBrushAdd.backgroundTintList = if (action == MaskEditorView.EditAction.ADD) ColorStateList.valueOf(Color.parseColor("#00B862")) else inactive
-        btnBrushErase.backgroundTintList = if (action == MaskEditorView.EditAction.ERASE) ColorStateList.valueOf(Color.parseColor("#E53955")) else inactive
-        btnLassoIsolate.backgroundTintList = if (action == MaskEditorView.EditAction.ISOLATE) ColorStateList.valueOf(Color.parseColor("#0284C7")) else inactive
+        stylePill(btnBrushAdd, action == MaskEditorView.EditAction.ADD, "#A6F7C5", "#00391C")
+        stylePill(btnBrushErase, action == MaskEditorView.EditAction.ERASE, "#F2B8B5", "#601410")
+        stylePill(btnLassoIsolate, action == MaskEditorView.EditAction.ISOLATE, "#C2E7FF", "#003355")
     }
 }

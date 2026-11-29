@@ -208,6 +208,8 @@ class MainActivity : AppCompatActivity() {
             pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }
 
+        findViewById<MaterialCardView>(R.id.btnSettingsTag).setOnClickListener { showEngineSettingsDialog() }
+        findViewById<TextView>(R.id.btnHomeTextPill).setOnClickListener { openHomeTextStudio() }
         findViewById<MaterialCardView>(R.id.btnInfoTag).setOnClickListener { showChangelogDialog() }
         findViewById<MaterialCardView>(R.id.cardClockStudio).setOnClickListener { openClockStudio() }
         findViewById<MaterialCardView>(R.id.cardFixMask).setOnClickListener { showMagicMaskChooser() }
@@ -264,10 +266,18 @@ class MainActivity : AppCompatActivity() {
 
         val infoText = TextView(this).apply {
             text = """
-                Spatial3D • Version 3.6
+                Spatial3D • Version 3.7
                 Engine: OpenGL ES 2.0 + ML Kit Subject Depth
 
-                ━━ v3.6 (Current) ━━
+                ━━ v3.7 (Current) ━━
+                • Fixed object/car tilting shimmer with NPOT mipmaps, 5-tap mask edge AA, and gyro deadzone (zero resolution loss)
+                • Added Engine Settings (⚙ Engine) to switch Smart On-Demand vs Continuous 60 FPS + Anti-Shimmer + 4× Lite Mask RAM
+                • Added separate Opacity sliders for both Clock Face and Custom Texts
+                • Added Multiple Custom Texts with direct keyboard on double-tap / long-press on screen
+                • Added dedicated Homescreen Custom Text (+ Home Text) with full 3D behind/front depth
+                • Redesigned Clock Studio and Magic Mask in Pixel Material You style
+
+                ━━ v3.6 ━━
                 • Added independent Text Depth Layer toggle (Behind Subject vs In Front)
                 • Upgraded OpenGL live wallpaper shader with dual behind/front overlay passes so Clock and Custom Text can sit on opposite sides of the 3D subject
                 • Synced split depth rendering across Clock Studio, Main Preview, and Full-Screen AOD
@@ -322,6 +332,94 @@ class MainActivity : AppCompatActivity() {
             .setTitle("Spatial3D Info & Changelog")
             .setView(scroll)
             .setPositiveButton("Close", null)
+            .show()
+    }
+
+
+    private fun openHomeTextStudio() {
+        startActivity(Intent(this, ClockStudioActivity::class.java).apply {
+            putExtra("target", "home")
+        })
+    }
+
+    private fun showEngineSettingsDialog() {
+        val prefs = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
+        var renderMode = prefs.getInt("render_mode", 0)
+        var antiShimmer = prefs.getBoolean("anti_shimmer", true)
+        var liteMask = prefs.getBoolean("lite_mask_ram", true)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(14), dp(20), dp(8))
+        }
+
+        root.addView(TextView(this).apply {
+            text = "Rendering Mode (Full Native Resolution Always)"
+            textSize = 12f; setTextColor(Color.parseColor("#CAC4D0")); setPadding(0, 0, 0, dp(8))
+        })
+
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val btnOnDemand = MaterialButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(6) }
+            text = "Smart On-Demand"; textSize = 11f; cornerRadius = dp(20)
+        }
+        val btnContinuous = MaterialButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
+            text = "Continuous 60 FPS"; textSize = 11f; cornerRadius = dp(20)
+        }
+        row.addView(btnOnDemand); row.addView(btnContinuous)
+        root.addView(row)
+
+        val tvHint = TextView(this).apply {
+            textSize = 11f; setTextColor(Color.parseColor("#938F99")); setPadding(0, dp(6), 0, dp(12))
+        }
+        root.addView(tvHint)
+
+        val swShimmer = SwitchMaterial(this).apply {
+            text = "Anti-Shimmer Filter (Mipmaps + Edge AA + Gyro Deadzone)"
+            setTextColor(Color.WHITE)
+            isChecked = antiShimmer
+            setOnCheckedChangeListener { _, checked -> antiShimmer = checked }
+        }
+        root.addView(swShimmer)
+
+        val swLiteMask = SwitchMaterial(this).apply {
+            text = "Single-Channel Masks (4× Less Mask RAM, Zero Quality Loss)"
+            setTextColor(Color.WHITE)
+            isChecked = liteMask
+            setOnCheckedChangeListener { _, checked -> liteMask = checked }
+        }
+        root.addView(swLiteMask)
+
+        fun syncModeBtns() {
+            val onBg = ColorStateList.valueOf(Color.parseColor("#D0BCFF"))
+            val offBg = ColorStateList.valueOf(Color.parseColor("#2B2930"))
+            btnOnDemand.backgroundTintList = if (renderMode == 0) onBg else offBg
+            btnOnDemand.setTextColor(Color.parseColor(if (renderMode == 0) "#381E72" else "#E6E1E5"))
+            btnContinuous.backgroundTintList = if (renderMode == 1) onBg else offBg
+            btnContinuous.setTextColor(Color.parseColor(if (renderMode == 1) "#381E72" else "#E6E1E5"))
+            tvHint.text = if (renderMode == 0) {
+                "GPU sleeps when phone is still; wakes instantly on tilt or transition."
+            } else {
+                "Constant 60 FPS rendering while Lockscreen or Homescreen is visible."
+            }
+        }
+        btnOnDemand.setOnClickListener { renderMode = 0; syncModeBtns() }
+        btnContinuous.setOnClickListener { renderMode = 1; syncModeBtns() }
+        syncModeBtns()
+
+        AlertDialog.Builder(this)
+            .setTitle("Engine & Render Settings")
+            .setView(root)
+            .setPositiveButton("Save Settings") { _, _ ->
+                prefs.edit()
+                    .putInt("render_mode", renderMode)
+                    .putBoolean("anti_shimmer", antiShimmer)
+                    .putBoolean("lite_mask_ram", liteMask)
+                    .apply()
+                Toast.makeText(this, "Engine settings saved!", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Cancel", null)
             .show()
     }
 
@@ -596,17 +694,22 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadBothPreviews() {
         lifecycleScope.launch {
+            val cfg = ClockConfig.load(this@MainActivity)
             val lock = DepthGenerator.loadActivePreview(this@MainActivity, "lock")
             if (lock != null) {
+                lockPreviewView.previewTarget = "lock"
                 lockPreviewView.setImageAndMask(lock.first, lock.second)
-                lockPreviewView.clockPreviewConfig = ClockConfig.load(this@MainActivity)
+                lockPreviewView.clockPreviewConfig = cfg
+                lockPreviewView.previewTextItems = CustomTextStore.load(this@MainActivity, "lock")
                 lockEmptyHint.visibility = View.GONE
             } else lockEmptyHint.visibility = View.VISIBLE
 
             val home = DepthGenerator.loadActivePreview(this@MainActivity, "home")
             if (home != null) {
+                homePreviewView.previewTarget = "home"
                 homePreviewView.setImageAndMask(home.first, home.second)
-                homePreviewView.clockPreviewConfig = ClockConfig().copy(enabled = false, customText = "")
+                homePreviewView.clockPreviewConfig = cfg
+                homePreviewView.previewTextItems = CustomTextStore.load(this@MainActivity, "home")
                 homeEmptyHint.visibility = View.GONE
             } else homeEmptyHint.visibility = View.VISIBLE
         }

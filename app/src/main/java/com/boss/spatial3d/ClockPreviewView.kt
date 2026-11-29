@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.util.AttributeSet
+import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
@@ -21,16 +22,23 @@ class ClockPreviewView @JvmOverloads constructor(
 
     enum class ActiveTarget { CLOCK, TEXT }
 
+    var targetMode: String = "lock" // "lock" or "home"
+        set(value) { field = value; invalidate() }
+
     var config: ClockConfig = ClockConfig()
-        set(value) {
-            field = value
-            invalidate()
-        }
+        set(value) { field = value; invalidate() }
+
+    var textItems: MutableList<CustomTextItem> = mutableListOf()
+        set(value) { field = value; invalidate() }
+
+    var selectedTextId: String? = null
+        set(value) { field = value; invalidate() }
 
     var activeTarget: ActiveTarget = ActiveTarget.CLOCK
     var onClockTransformChanged: ((xPos: Float, yPos: Float, sizeFactor: Float) -> Unit)? = null
-    var onTextTransformChanged: ((xPos: Float, yPos: Float, sizeFactor: Float) -> Unit)? = null
-    var onElementTapped: ((target: ActiveTarget) -> Unit)? = null
+    var onTextTransformChanged: ((id: String, xPos: Float, yPos: Float, sizeFactor: Float) -> Unit)? = null
+    var onElementTapped: ((target: ActiveTarget, textId: String?) -> Unit)? = null
+    var onTextEditRequested: ((item: CustomTextItem) -> Unit)? = null
     var onBackgroundTapped: (() -> Unit)? = null
 
     private var photoBitmap: Bitmap? = null
@@ -46,26 +54,76 @@ class ClockPreviewView @JvmOverloads constructor(
     private var activePointerCount = 0
 
     private val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(230, 255, 255, 255)
+        color = Color.parseColor("#D0BCFF")
         style = Paint.Style.STROKE
         strokeWidth = 6f
         strokeCap = Paint.Cap.ROUND
     }
 
     private val snapGuidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(150, 255, 59, 92)
+        color = Color.argb(165, 208, 188, 255)
         style = Paint.Style.STROKE
         strokeWidth = 3f
     }
 
+    private val gestureDetector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDoubleTap(e: MotionEvent): Boolean {
+            val hit = findHitTextItem(e.x, e.y)
+            if (hit != null) {
+                activeTarget = ActiveTarget.TEXT
+                selectedTextId = hit.id
+                invalidate()
+                onTextEditRequested?.invoke(hit)
+                return true
+            }
+            return false
+        }
+
+        override fun onLongPress(e: MotionEvent) {
+            if (hasDragged) return
+            val hit = findHitTextItem(e.x, e.y)
+            if (hit != null) {
+                activeTarget = ActiveTarget.TEXT
+                selectedTextId = hit.id
+                invalidate()
+                onTextEditRequested?.invoke(hit)
+            }
+        }
+
+        override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+            val hit = findHitTextItem(e.x, e.y)
+            if (hit != null) {
+                activeTarget = ActiveTarget.TEXT
+                selectedTextId = hit.id
+                invalidate()
+                onElementTapped?.invoke(ActiveTarget.TEXT, hit.id)
+                return true
+            }
+            if (targetMode == "lock" && config.enabled && getClockRect().contains(e.x, e.y)) {
+                activeTarget = ActiveTarget.CLOCK
+                selectedTextId = null
+                invalidate()
+                onElementTapped?.invoke(ActiveTarget.CLOCK, null)
+                return true
+            }
+            onBackgroundTapped?.invoke()
+            return true
+        }
+    })
+
     private val scaleDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScale(detector: ScaleGestureDetector): Boolean {
             hasDragged = true
-            if (activeTarget == ActiveTarget.TEXT && config.customText.isNotBlank()) {
-                val newSize = (config.customTextSize * detector.scaleFactor).coerceIn(0.45f, 1.90f)
-                config = config.copy(customTextSize = newSize)
-                onTextTransformChanged?.invoke(config.customTextX, config.customTextY, newSize)
-            } else {
+            if (activeTarget == ActiveTarget.TEXT) {
+                val idx = textItems.indexOfFirst { it.id == selectedTextId }
+                if (idx >= 0) {
+                    val cur = textItems[idx]
+                    val newSize = (cur.sizeFactor * detector.scaleFactor).coerceIn(0.40f, 2.0f)
+                    textItems[idx] = cur.copy(sizeFactor = newSize)
+                    invalidate()
+                    onTextTransformChanged?.invoke(cur.id, cur.xPos, cur.yPos, newSize)
+                }
+            } else if (targetMode == "lock") {
                 val newSize = (config.sizeFactor * detector.scaleFactor).coerceIn(0.45f, 1.75f)
                 config = config.copy(sizeFactor = newSize)
                 onClockTransformChanged?.invoke(config.xPos, config.yPos, newSize)
@@ -106,17 +164,24 @@ class ClockPreviewView @JvmOverloads constructor(
         return RectF(cx - boxW * 0.5f, cy - boxH * 0.5f, cx + boxW * 0.5f, cy + boxH * 0.5f)
     }
 
-    private fun getTextRect(): RectF {
-        val cx = phoneRect.left + phoneRect.width() * config.customTextX
-        val cy = phoneRect.top + phoneRect.height() * config.customTextY
-        val boxW = phoneRect.width() * (0.72f * config.customTextSize).coerceIn(0.36f, 0.94f)
-        val boxH = phoneRect.height() * (0.18f * config.customTextSize).coerceIn(0.12f, 0.44f)
+    private fun getTextRect(item: CustomTextItem): RectF {
+        val cx = phoneRect.left + phoneRect.width() * item.xPos
+        val cy = phoneRect.top + phoneRect.height() * item.yPos
+        val boxW = phoneRect.width() * (0.68f * item.sizeFactor).coerceIn(0.34f, 0.94f)
+        val boxH = phoneRect.height() * (0.16f * item.sizeFactor).coerceIn(0.11f, 0.44f)
         return RectF(cx - boxW * 0.5f, cy - boxH * 0.5f, cx + boxW * 0.5f, cy + boxH * 0.5f)
+    }
+
+    private fun findHitTextItem(x: Float, y: Float): CustomTextItem? {
+        for (i in textItems.indices.reversed()) {
+            if (getTextRect(textItems[i]).contains(x, y)) return textItems[i]
+        }
+        return null
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        canvas.drawColor(Color.parseColor("#050608"))
+        canvas.drawColor(Color.parseColor("#0E0F13"))
         if (phoneRect.isEmpty || phoneRect.width() < 24f || phoneRect.height() < 24f) return
 
         canvas.save()
@@ -129,19 +194,36 @@ class ClockPreviewView @JvmOverloads constructor(
         val pw = phoneRect.width().toInt().coerceAtLeast(1)
         val ph = phoneRect.height().toInt().coerceAtLeast(1)
 
-        try { ClockStyleRenderer.drawLayer(canvas, pw, ph, config, behindPass = true, context = context) } catch (_: Exception) {}
-        canvas.restore()
-        fgCutout?.let { drawCenterCrop(canvas, it, phoneRect) }
-        canvas.save()
-        canvas.translate(phoneRect.left, phoneRect.top)
-        try { ClockStyleRenderer.drawLayer(canvas, pw, ph, config, behindPass = false, context = context) } catch (_: Exception) {}
-        canvas.restore()
+        if (targetMode == "home") {
+            try { ClockStyleRenderer.drawTextOnlyLayer(canvas, pw, ph, textItems, config.customFontPath, behindPass = true) } catch (_: Exception) {}
+            canvas.restore()
+            fgCutout?.let { drawCenterCrop(canvas, it, phoneRect) }
+            canvas.save()
+            canvas.translate(phoneRect.left, phoneRect.top)
+            try { ClockStyleRenderer.drawTextOnlyLayer(canvas, pw, ph, textItems, config.customFontPath, behindPass = false) } catch (_: Exception) {}
+            canvas.restore()
+        } else {
+            try { ClockStyleRenderer.drawLayer(canvas, pw, ph, config, behindPass = true, context = context, textItems = textItems) } catch (_: Exception) {}
+            canvas.restore()
+            fgCutout?.let { drawCenterCrop(canvas, it, phoneRect) }
+            canvas.save()
+            canvas.translate(phoneRect.left, phoneRect.top)
+            try { ClockStyleRenderer.drawLayer(canvas, pw, ph, config, behindPass = false, context = context, textItems = textItems) } catch (_: Exception) {}
+            canvas.restore()
+        }
 
-        if (isAdjusting) {
-            val rect = if (activeTarget == ActiveTarget.TEXT && config.customText.isNotBlank()) getTextRect() else getClockRect()
-            drawLensBrackets(canvas, rect)
-            val xNow = if (activeTarget == ActiveTarget.TEXT) config.customTextX else config.xPos
-            if (abs(xNow - 0.50f) < 0.02f) {
+        // Draw Pixel-style corner brackets around selected/adjusting element
+        if (activeTarget == ActiveTarget.TEXT) {
+            val sel = textItems.firstOrNull { it.id == selectedTextId }
+            if (sel != null) {
+                drawLensBrackets(canvas, getTextRect(sel))
+                if (isAdjusting && abs(sel.xPos - 0.50f) < 0.02f) {
+                    canvas.drawLine(phoneRect.centerX(), phoneRect.top, phoneRect.centerX(), phoneRect.bottom, snapGuidePaint)
+                }
+            }
+        } else if (isAdjusting && targetMode == "lock") {
+            drawLensBrackets(canvas, getClockRect())
+            if (abs(config.xPos - 0.50f) < 0.02f) {
                 canvas.drawLine(phoneRect.centerX(), phoneRect.top, phoneRect.centerX(), phoneRect.bottom, snapGuidePaint)
             }
         }
@@ -164,6 +246,7 @@ class ClockPreviewView @JvmOverloads constructor(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (phoneRect.isEmpty) return false
         parent?.requestDisallowInterceptTouchEvent(true)
+        gestureDetector.onTouchEvent(event)
         scaleDetector.onTouchEvent(event)
 
         val focusX = if (event.pointerCount >= 2) (event.getX(0) + event.getX(1)) * 0.5f else event.x
@@ -176,12 +259,14 @@ class ClockPreviewView @JvmOverloads constructor(
                 hasDragged = false
                 activePointerCount = event.pointerCount
 
-                // Auto-detect whether user touched Custom Text or Clock
-                if (config.customText.isNotBlank() && getTextRect().contains(focusX, focusY)) {
+                val hit = findHitTextItem(focusX, focusY)
+                if (hit != null) {
                     activeTarget = ActiveTarget.TEXT
+                    selectedTextId = hit.id
                     isAdjusting = true
-                } else if (config.enabled && getClockRect().contains(focusX, focusY)) {
+                } else if (targetMode == "lock" && config.enabled && getClockRect().contains(focusX, focusY)) {
                     activeTarget = ActiveTarget.CLOCK
+                    selectedTextId = null
                     isAdjusting = true
                 } else {
                     isAdjusting = false
@@ -196,22 +281,27 @@ class ClockPreviewView @JvmOverloads constructor(
                 invalidate()
             }
             MotionEvent.ACTION_MOVE -> {
-                if (hypot(focusX - downX, focusY - downY) > 14f) {
+                if (hypot(focusX - downX, focusY - downY) > 16f) {
                     hasDragged = true
                     isAdjusting = true
                 }
-                if (isAdjusting && event.pointerCount == activePointerCount) {
+                if (hasDragged && isAdjusting && event.pointerCount == activePointerCount) {
                     val dx = (focusX - lastX) / phoneRect.width()
                     val dy = (focusY - lastY) / phoneRect.height()
-                    if (activeTarget == ActiveTarget.TEXT && config.customText.isNotBlank()) {
-                        var nx = (config.customTextX + dx).coerceIn(0.14f, 0.86f)
-                        val ny = (config.customTextY + dy).coerceIn(0.12f, 0.88f)
-                        if (abs(nx - 0.50f) < 0.015f) nx = 0.50f
-                        config = config.copy(customTextX = nx, customTextY = ny)
-                        onTextTransformChanged?.invoke(nx, ny, config.customTextSize)
-                    } else {
-                        var nx = (config.xPos + dx).coerceIn(0.14f, 0.86f)
-                        val ny = (config.yPos + dy).coerceIn(0.12f, 0.86f)
+                    if (activeTarget == ActiveTarget.TEXT) {
+                        val idx = textItems.indexOfFirst { it.id == selectedTextId }
+                        if (idx >= 0) {
+                            val cur = textItems[idx]
+                            var nx = (cur.xPos + dx).coerceIn(0.12f, 0.88f)
+                            val ny = (cur.yPos + dy).coerceIn(0.10f, 0.90f)
+                            if (abs(nx - 0.50f) < 0.015f) nx = 0.50f
+                            textItems[idx] = cur.copy(xPos = nx, yPos = ny)
+                            invalidate()
+                            onTextTransformChanged?.invoke(cur.id, nx, ny, cur.sizeFactor)
+                        }
+                    } else if (targetMode == "lock") {
+                        var nx = (config.xPos + dx).coerceIn(0.12f, 0.88f)
+                        val ny = (config.yPos + dy).coerceIn(0.10f, 0.88f)
                         if (abs(nx - 0.50f) < 0.015f) nx = 0.50f
                         config = config.copy(xPos = nx, yPos = ny)
                         onClockTransformChanged?.invoke(nx, ny, config.sizeFactor)
@@ -224,17 +314,6 @@ class ClockPreviewView @JvmOverloads constructor(
                 activePointerCount = 0
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (!hasDragged) {
-                    if (config.customText.isNotBlank() && getTextRect().contains(focusX, focusY)) {
-                        activeTarget = ActiveTarget.TEXT
-                        onElementTapped?.invoke(ActiveTarget.TEXT)
-                    } else if (config.enabled && getClockRect().contains(focusX, focusY)) {
-                        activeTarget = ActiveTarget.CLOCK
-                        onElementTapped?.invoke(ActiveTarget.CLOCK)
-                    } else {
-                        onBackgroundTapped?.invoke()
-                    }
-                }
                 isAdjusting = false
                 activePointerCount = 0
                 parent?.requestDisallowInterceptTouchEvent(false)
