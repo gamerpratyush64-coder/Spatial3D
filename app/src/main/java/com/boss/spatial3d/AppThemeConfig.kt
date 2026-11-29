@@ -90,9 +90,11 @@ object AppThemeConfig {
                     if (v.getTag(TAG_IS_ACCENT_BTN) == true) {
                         v.backgroundTintList = ColorStateList.valueOf(pal.accent)
                         v.setTextColor(pal.onAccent)
+                        v.iconTint = ColorStateList.valueOf(pal.onAccent)
                     } else if (v.getTag(TAG_IS_CONTAINER_BTN) == true) {
                         v.backgroundTintList = ColorStateList.valueOf(pal.container)
                         v.setTextColor(pal.onContainer)
+                        v.iconTint = ColorStateList.valueOf(pal.onContainer)
                     }
                     val lp = v.layoutParams
                     if (lp != null && lp.height > 0) {

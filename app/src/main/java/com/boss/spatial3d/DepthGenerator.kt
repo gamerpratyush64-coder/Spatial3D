@@ -67,6 +67,10 @@ object DepthGenerator {
             saveBitmap(rawBitmap, pOut)
             saveBitmap(maskBitmap, dOut)
             saveBitmap(bgBitmap, bOut)
+            if (target == "lock") {
+                val cfg = ClockConfig.load(context)
+                ClockStyleRenderer.computeAndSaveAutoColor(context, rawBitmap, cfg.xPos, cfg.yPos)
+            }
 
             // If this is the very first wallpaper ever set and the other screen has nothing yet, mirror it cleanly
             val otherPfx = if (target == "home") "" else "home_"

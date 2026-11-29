@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
 import android.graphics.Camera
 import android.graphics.Canvas
 import android.graphics.Matrix
@@ -267,7 +268,13 @@ object ClockStyleRenderer {
         "Neon Cyber",
         "Kinetic Split",
         "Swiss Bold",
-        "Glass Pill"
+        "Glass Pill",
+        "Liquid Glass",
+        "OOS Flux",
+        "Nothing Dot",
+        "Pixel Bold",
+        "Chromatic 3D",
+        "Retro Flip"
     )
 
     val TEXT_FONT_NAMES = listOf(
@@ -284,7 +291,13 @@ object ClockStyleRenderer {
         "3D Shadow",
         "Retro Pixel",
         "Brush Script",
-        "Double Outline"
+        "Double Outline",
+        "Liquid Glass",
+        "Chrome Metal",
+        "Gradient Pop",
+        "Chromatic RGB",
+        "Editorial Serif",
+        "Bubble Bold"
     )
 
     val PRESET_COLORS = intArrayOf(
@@ -316,6 +329,133 @@ object ClockStyleRenderer {
     private var cachedTypeface: Typeface? = null
 
     fun needsSecondTicks(style: Int): Boolean = style == 5 || style == 7 || style == 12 || style == 16
+
+    fun loadAutoExtractedColor(context: Context?): Int {
+        if (context == null) return Color.parseColor("#F8FAFC")
+        return context.getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
+            .getInt("clock_auto_extracted_color", Color.parseColor("#F8FAFC"))
+    }
+
+    fun saveAutoExtractedColor(context: Context, colorInt: Int) {
+        context.getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
+            .edit().putInt("clock_auto_extracted_color", colorInt).apply()
+    }
+
+    /**
+     * Real Auto Color Extraction:
+     * Samples the wallpaper region right behind the clock (xPos, yPos) to measure brightness,
+     * and scans the whole wallpaper for a vibrant accent color.
+     * - On bright/white wallpapers (luma > 165): returns a crisp dark charcoal or rich darkened accent so the clock pops!
+     * - On dark wallpapers (luma <= 165): returns a luminous pastel tint derived from the wallpaper's accent (or crisp white).
+     */
+    fun computeAutoColor(photo: Bitmap, xPos: Float = 0.50f, yPos: Float = 0.36f): Int {
+        val w = photo.width; val h = photo.height
+        if (w < 8 || h < 8) return Color.parseColor("#F8FAFC")
+
+        val sw = minOf(120, w)
+        val sh = maxOf(8, (h.toFloat() / w * sw).toInt())
+        val small = Bitmap.createScaledBitmap(photo, sw, sh, true)
+        val px = IntArray(sw * sh)
+        small.getPixels(px, 0, sw, 0, 0, sw, sh)
+        small.recycle()
+
+        // 1) Measure average luminance right behind the clock box
+        val cx = (sw * xPos.coerceIn(0.15f, 0.85f)).toInt()
+        val cy = (sh * yPos.coerceIn(0.12f, 0.85f)).toInt()
+        val rx = maxOf(4, (sw * 0.28f).toInt())
+        val ry = maxOf(4, (sh * 0.14f).toInt())
+        var lumaSum = 0.0; var lumaCnt = 0
+        for (y in maxOf(0, cy - ry)..minOf(sh - 1, cy + ry)) {
+            val row = y * sw
+            for (x in maxOf(0, cx - rx)..minOf(sw - 1, cx + rx)) {
+                val c = px[row + x]
+                val luma = 0.299 * Color.red(c) + 0.587 * Color.green(c) + 0.114 * Color.blue(c)
+                lumaSum += luma; lumaCnt++
+            }
+        }
+        val avgLuma = if (lumaCnt > 0) (lumaSum / lumaCnt).toFloat() else 128f
+
+        // 2) Find most vibrant accent hue in the wallpaper (e.g. red car rims, neon sky, sunset)
+        val hsv = FloatArray(3)
+        var bestSatScore = 0f
+        var bestHue = 220f
+        var bestSat = 0f
+        for (i in px.indices step 2) {
+            Color.colorToHSV(px[i], hsv)
+            val s = hsv[1]; val v = hsv[2]
+            if (s > 0.28f && v > 0.22f && v < 0.96f) {
+                val score = s * (1f - kotlin.math.abs(v - 0.60f))
+                if (score > bestSatScore) {
+                    bestSatScore = score
+                    bestHue = hsv[0]
+                    bestSat = s
+                }
+            }
+        }
+
+        return if (avgLuma > 162f) {
+            // Bright background behind clock -> use rich dark accent or deep ink
+            if (bestSatScore > 0.30f) {
+                Color.HSVToColor(floatArrayOf(bestHue, minOf(0.88f, bestSat), 0.36f))
+            } else {
+                Color.parseColor("#161820")
+            }
+        } else {
+            // Dark background behind clock -> use bright luminous pastel tint or pure crisp white
+            if (bestSatScore > 0.32f) {
+                Color.HSVToColor(floatArrayOf(bestHue, minOf(0.32f, bestSat * 0.45f), 0.98f))
+            } else {
+                Color.parseColor("#F8FAFC")
+            }
+        }
+    }
+
+    fun computeAndSaveAutoColor(context: Context, photo: Bitmap, xPos: Float = 0.50f, yPos: Float = 0.36f): Int {
+        val c = computeAutoColor(photo, xPos, yPos)
+        saveAutoExtractedColor(context, c)
+        return c
+    }
+
+    /**
+     * Renders a crisp mini visual thumbnail of a specific clock face for the Clock Studio visual slider.
+     */
+    fun renderStylePreviewBitmap(
+        context: Context,
+        styleIdx: Int,
+        customClockId: String?,
+        width: Int = 180,
+        height: Int = 136,
+        colorInt: Int = Color.WHITE
+    ): Bitmap {
+        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        canvas.drawColor(Color.TRANSPARENT)
+        val demoDate = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 10)
+            set(Calendar.MINUTE, 24)
+            set(Calendar.SECOND, 35)
+        }.time
+        val previewCfg = ClockConfig(
+            enabled = true,
+            style = styleIdx,
+            customClockId = customClockId,
+            stacked = false,
+            dualTone = true,
+            datePos = 2,
+            infoMode = 2,
+            colorInt = colorInt,
+            autoColor = false,
+            clockAlphaPct = 100,
+            sizeFactor = if (styleIdx == 7 || styleIdx == 12) 0.62f else 0.92f,
+            xPos = 0.50f,
+            yPos = 0.52f
+        )
+        try {
+            drawClock(canvas, width, height, previewCfg, now = demoDate, context = context, drawClockPart = true, drawTextPart = false)
+        } catch (_: Exception) {}
+        return bmp
+    }
+
 
     private fun getCustomClocksDir(context: Context): File = File(context.filesDir, "custom_clocks").apply { mkdirs() }
     private fun getCustomFontsDir(context: Context): File = File(context.filesDir, "custom_fonts").apply { mkdirs() }
@@ -446,7 +586,7 @@ object ClockStyleRenderer {
         drawTextPart: Boolean = true
     ) {
         if (width < 20 || height < 20) return
-        val baseColor = if (config.autoColor) Color.parseColor("#F8FAFC") else config.colorInt
+        val baseColor = if (config.autoColor) loadAutoExtractedColor(context) else config.colorInt
         val alphaScale = (config.clockAlphaPct.coerceIn(10, 100) / 100f)
         val primaryAlpha = (248 * alphaScale).toInt().coerceIn(20, 255)
         val secondaryAlpha = (175 * alphaScale).toInt().coerceIn(16, 220)
@@ -522,6 +662,12 @@ object ClockStyleRenderer {
             15 -> drawKineticSplit(canvas, width, cx, cy, hh, mm, infoStr, config, typeface, primaryColor, secondaryColor, infoPaint)
             16 -> drawSwissBold(canvas, width, cx, cy, hh, mm, ss, infoStr, config, typeface, primaryColor, secondaryColor, infoPaint)
             17 -> drawGlassPill(canvas, width, cx, cy, hh, mm, infoStr, config, typeface, baseColor, primaryColor, infoPaint, alphaScale)
+            18 -> drawLiquidGlassClock(canvas, width, cx, cy, hh, mm, infoStr, config, typeface, baseColor, infoPaint, alphaScale)
+            19 -> drawOosFluxClock(canvas, width, cx, cy, hh, mm, infoStr, config, typeface, primaryColor, infoPaint, alphaScale)
+            20 -> drawNothingDotClock(canvas, width, cx, cy, hh, mm, infoStr, config, primaryColor, secondaryColor, infoPaint)
+            21 -> drawPixelBoldClock(canvas, width, cx, cy, hh, mm, infoStr, config, primaryColor, secondaryColor, infoPaint)
+            22 -> drawChromatic3dClock(canvas, width, cx, cy, hh, mm, infoStr, config, typeface, primaryColor, infoPaint, alphaScale)
+            23 -> drawRetroFlipClock(canvas, width, cx, cy, hh, mm, infoStr, config, typeface, primaryColor, infoPaint, alphaScale)
         }
         if (has3d) canvas.restore()
     }
@@ -618,6 +764,12 @@ object ClockStyleRenderer {
             11 -> { sx = 1.04f; sy = 1.06f; Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) }
             12 -> { sx = 0.98f; sy = 1.14f; Typeface.create(Typeface.SERIF, Typeface.BOLD_ITALIC) }
             13 -> { mode = 4; sx = 0.94f; sy = 1.22f; Typeface.create("sans-serif-black", Typeface.BOLD) }
+            14 -> { mode = 5; sx = 0.94f; sy = 1.24f; Typeface.create("sans-serif-black", Typeface.BOLD) }
+            15 -> { mode = 6; sx = 0.96f; sy = 1.18f; Typeface.create("sans-serif-black", Typeface.BOLD) }
+            16 -> { mode = 7; sx = 0.94f; sy = 1.20f; Typeface.create("sans-serif-black", Typeface.BOLD) }
+            17 -> { mode = 8; sx = 0.95f; sy = 1.22f; Typeface.create("sans-serif-condensed", Typeface.BOLD) }
+            18 -> { sx = 0.90f; sy = 1.15f; Typeface.create(Typeface.SERIF, Typeface.NORMAL) }
+            19 -> { mode = 9; sx = 1.02f; sy = 1.12f; Typeface.create("sans-serif-black", Typeface.BOLD) }
             else -> Typeface.create("sans-serif-black", Typeface.BOLD)
         }
 
@@ -627,7 +779,7 @@ object ClockStyleRenderer {
             typeface = tf
             textAlign = Paint.Align.CENTER
             textSize = w * 0.21f * item.sizeFactor.coerceIn(0.40f, 2.0f)
-            letterSpacing = if (item.fontId == 11) 0.12f else 0.04f
+            letterSpacing = when (item.fontId) { 11 -> 0.12f; 18 -> 0.22f; else -> 0.04f }
             if (mode == 1) {
                 style = Paint.Style.STROKE
                 strokeWidth = w * 0.0085f * item.sizeFactor.coerceIn(0.6f, 1.5f)
@@ -682,6 +834,52 @@ object ClockStyleRenderer {
                     }
                     canvas.drawText(line, cx, ty, outerP)
                     canvas.drawText(line, cx, ty, innerP)
+                }
+                5 -> { // Liquid Glass
+                    val fillGlass = Paint(p).apply {
+                        shader = LinearGradient(cx, ty - p.textSize, cx, ty + p.textSize * 0.2f,
+                            applyAlpha(Color.WHITE, (alphaInt * 0.55f).toInt()),
+                            applyAlpha(item.colorInt, (alphaInt * 0.22f).toInt()), Shader.TileMode.CLAMP)
+                    }
+                    val rim = Paint(p).apply {
+                        style = Paint.Style.STROKE; strokeWidth = w * 0.007f * item.sizeFactor.coerceIn(0.6f, 1.4f)
+                        color = applyAlpha(Color.WHITE, (alphaInt * 0.92f).toInt())
+                    }
+                    canvas.drawText(line, cx, ty, fillGlass)
+                    canvas.drawText(line, cx, ty, rim)
+                }
+                6 -> { // Chrome Metal
+                    val chrome = Paint(p).apply {
+                        shader = LinearGradient(cx, ty - p.textSize * 0.9f, cx, ty + p.textSize * 0.15f,
+                            intArrayOf(applyAlpha(Color.WHITE, alphaInt), applyAlpha(Color.parseColor("#6B7280"), alphaInt), applyAlpha(Color.parseColor("#111318"), alphaInt), applyAlpha(Color.WHITE, alphaInt)),
+                            floatArrayOf(0f, 0.45f, 0.52f, 1f), Shader.TileMode.CLAMP)
+                    }
+                    canvas.drawText(line, cx, ty, chrome)
+                }
+                7 -> { // Gradient Pop
+                    val grad = Paint(p).apply {
+                        shader = LinearGradient(cx - w * 0.3f, ty - p.textSize, cx + w * 0.3f, ty,
+                            applyAlpha(Color.parseColor("#FF5C77"), alphaInt),
+                            applyAlpha(Color.parseColor("#8B5CF6"), alphaInt), Shader.TileMode.CLAMP)
+                    }
+                    canvas.drawText(line, cx, ty, grad)
+                }
+                8 -> { // Chromatic RGB Split
+                    val off = w * 0.012f * item.sizeFactor.coerceIn(0.5f, 1.5f)
+                    val cyanP = Paint(p).apply { color = applyAlpha(Color.parseColor("#00F0FF"), (alphaInt * 0.78f).toInt()) }
+                    val magP = Paint(p).apply { color = applyAlpha(Color.parseColor("#FF2A85"), (alphaInt * 0.78f).toInt()) }
+                    canvas.drawText(line, cx - off, ty, cyanP)
+                    canvas.drawText(line, cx + off, ty, magP)
+                    canvas.drawText(line, cx, ty, p)
+                }
+                9 -> { // Bubble Bold
+                    val outP = Paint(p).apply {
+                        style = Paint.Style.STROKE; strokeWidth = w * 0.022f * item.sizeFactor.coerceIn(0.5f, 1.5f)
+                        strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND
+                        color = applyAlpha(Color.parseColor("#111318"), (alphaInt * 0.85f).toInt())
+                    }
+                    canvas.drawText(line, cx, ty, outP)
+                    canvas.drawText(line, cx, ty, p)
                 }
                 else -> canvas.drawText(line, cx, ty, p)
             }
@@ -1170,6 +1368,200 @@ object ClockStyleRenderer {
             canvas.drawText(hh, leftR.centerX(), leftR.centerY() + shift, p)
             canvas.drawText(mm, rightR.centerX(), rightR.centerY() + shift, p)
             drawInfoAt(canvas, cx, cy, pillH * 0.62f, info, cfg.datePos, infoPaint)
+        }
+    }
+
+    private fun drawLiquidGlassClock(
+        canvas: Canvas, w: Int, cx: Float, cy: Float,
+        hh: String, mm: String, info: String, cfg: ClockConfig,
+        tf: Typeface, baseColor: Int, infoPaint: Paint, alphaScale: Float
+    ) {
+        val sz = w * (if (cfg.stacked) 0.39f else 0.37f) * cfg.sizeFactor
+        val fillP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+            textAlign = Paint.Align.CENTER; textSize = sz; letterSpacing = -0.05f
+            shader = LinearGradient(
+                cx, cy - sz * 0.85f, cx, cy + sz * 0.85f,
+                intArrayOf(
+                    applyAlpha(Color.WHITE, (175 * alphaScale).toInt().coerceIn(20, 220)),
+                    applyAlpha(baseColor, (72 * alphaScale).toInt().coerceIn(12, 130)),
+                    applyAlpha(Color.WHITE, (130 * alphaScale).toInt().coerceIn(18, 190))
+                ),
+                floatArrayOf(0f, 0.52f, 1f), Shader.TileMode.CLAMP
+            )
+        }
+        val rimP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = fillP.typeface; textAlign = Paint.Align.CENTER; textSize = sz; letterSpacing = -0.05f
+            style = Paint.Style.STROKE; strokeWidth = w * 0.0085f * cfg.sizeFactor
+            color = applyAlpha(Color.WHITE, (235 * alphaScale).toInt().coerceIn(25, 255))
+        }
+        val lines = if (cfg.stacked) listOf(hh, mm) else listOf("$hh:$mm")
+        val stepY = sz * 0.92f; val startY = cy - ((lines.size - 1) * stepY) * 0.5f
+        val fm = rimP.fontMetrics; val shift = -(fm.ascent + fm.descent) * 0.5f
+
+        canvas.save(); canvas.scale(0.88f, 1.38f, cx, cy)
+        lines.forEachIndexed { i, l ->
+            val y = startY + i * stepY + shift
+            canvas.drawText(l, cx, y, fillP)
+            canvas.drawText(l, cx, y, rimP)
+        }
+        canvas.restore()
+        drawInfoAt(canvas, cx, cy, sz * (if (cfg.stacked) 1.38f else 0.82f), info, cfg.datePos, infoPaint)
+    }
+
+    private fun drawOosFluxClock(
+        canvas: Canvas, w: Int, cx: Float, cy: Float,
+        hh: String, mm: String, info: String, cfg: ClockConfig,
+        tf: Typeface, c1: Int, infoPaint: Paint, alphaScale: Float
+    ) {
+        val sz = w * (if (cfg.stacked) 0.40f else 0.38f) * cfg.sizeFactor
+        val pMain = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = c1; typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            textAlign = Paint.Align.LEFT; textSize = sz; letterSpacing = -0.04f
+        }
+        val pRed = Paint(pMain).apply {
+            color = applyAlpha(Color.parseColor("#EB0028"), (248 * alphaScale).toInt().coerceIn(25, 255))
+        }
+        val fm = pMain.fontMetrics; val shift = -(fm.ascent + fm.descent) * 0.5f
+
+        fun drawColoredStr(str: String, y: Float) {
+            var totalW = 0f
+            for (ch in str) totalW += pMain.measureText(ch.toString())
+            var curX = cx - totalW * 0.5f
+            for (ch in str) {
+                val s = ch.toString()
+                val paint = if (ch == '1') pRed else pMain
+                canvas.drawText(s, curX, y, paint)
+                curX += pMain.measureText(s)
+            }
+        }
+
+        canvas.save(); canvas.scale(0.84f, 1.48f, cx, cy)
+        if (cfg.stacked) {
+            val gap = sz * 0.52f
+            drawColoredStr(hh, cy - gap + shift)
+            drawColoredStr(mm, cy + gap + shift)
+        } else {
+            drawColoredStr("$hh:$mm", cy + shift)
+        }
+        canvas.restore()
+        drawInfoAt(canvas, cx, cy, sz * (if (cfg.stacked) 1.40f else 0.84f), info, cfg.datePos, infoPaint)
+    }
+
+    private fun drawNothingDotClock(
+        canvas: Canvas, w: Int, cx: Float, cy: Float,
+        hh: String, mm: String, info: String, cfg: ClockConfig,
+        c1: Int, c2: Int, infoPaint: Paint
+    ) {
+        // Signature Nothing OS clean dot grid with circular dots + red accent colon
+        val lines = if (cfg.stacked) listOf(hh, mm) else listOf("$hh:$mm")
+        val dotR = w * 0.0145f * cfg.sizeFactor; val step = dotR * 2.45f
+        val pMain = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = c1; style = Paint.Style.FILL }
+        val pAccent = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = applyAlpha(Color.parseColor("#FF2D2D"), Color.alpha(c1)); style = Paint.Style.FILL }
+        val lineH = step * 8.4f; val startY = cy - (lines.size * lineH) * 0.5f + step * 0.5f
+        lines.forEachIndexed { lineIdx, line ->
+            var totalCols = 0; line.forEach { ch -> totalCols += (DOT_FONT[ch]?.first()?.length ?: 3) + 1 }; totalCols -= 1
+            var curX = cx - (totalCols * step) * 0.5f; val curY = startY + lineIdx * lineH
+            line.forEach { ch ->
+                val grid = DOT_FONT[ch] ?: return@forEach
+                val paint = if (ch == ':') pAccent else pMain
+                for (r in grid.indices) {
+                    val rowStr = grid[r]
+                    for (c in rowStr.indices) {
+                        if (rowStr[c] == '1') canvas.drawCircle(curX + c * step, curY + r * step, dotR, paint)
+                    }
+                }
+                curX += (grid[0].length + 1) * step
+            }
+        }
+        drawInfoAt(canvas, cx, cy, lines.size * lineH * 0.55f + step, info, cfg.datePos, infoPaint)
+    }
+
+    private fun drawPixelBoldClock(
+        canvas: Canvas, w: Int, cx: Float, cy: Float,
+        hh: String, mm: String, info: String, cfg: ClockConfig,
+        c1: Int, c2: Int, infoPaint: Paint
+    ) {
+        val sz = w * 0.36f * cfg.sizeFactor
+        val p1 = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = c1; typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+            textAlign = Paint.Align.CENTER; textSize = sz; letterSpacing = -0.02f
+        }
+        val p2 = Paint(p1).apply { color = c2 }
+        val fm = p1.fontMetrics; val shift = -(fm.ascent + fm.descent) * 0.5f
+        canvas.save(); canvas.scale(1.06f, 1.06f, cx, cy)
+        if (cfg.stacked) {
+            val gap = sz * 0.48f
+            canvas.drawText(hh, cx - sz * 0.10f, cy - gap + shift, p1)
+            canvas.drawText(mm, cx + sz * 0.10f, cy + gap + shift, p2)
+            canvas.restore()
+            drawInfoAt(canvas, cx, cy, sz * 1.12f, info, cfg.datePos, infoPaint)
+        } else {
+            canvas.drawText("$hh:$mm", cx, cy + shift, p1)
+            canvas.restore()
+            drawInfoAt(canvas, cx, cy, sz * 0.64f, info, cfg.datePos, infoPaint)
+        }
+    }
+
+    private fun drawChromatic3dClock(
+        canvas: Canvas, w: Int, cx: Float, cy: Float,
+        hh: String, mm: String, info: String, cfg: ClockConfig,
+        tf: Typeface, c1: Int, infoPaint: Paint, alphaScale: Float
+    ) {
+        val sz = w * (if (cfg.stacked) 0.38f else 0.36f) * cfg.sizeFactor
+        val pBase = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = c1; typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+            textAlign = Paint.Align.CENTER; textSize = sz; letterSpacing = -0.04f
+        }
+        val off = w * 0.015f * cfg.sizeFactor
+        val pCyan = Paint(pBase).apply { color = applyAlpha(Color.parseColor("#00F0FF"), (195 * alphaScale).toInt().coerceIn(20, 230)) }
+        val pMag = Paint(pBase).apply { color = applyAlpha(Color.parseColor("#FF2A85"), (195 * alphaScale).toInt().coerceIn(20, 230)) }
+        val lines = if (cfg.stacked) listOf(hh, mm) else listOf("$hh:$mm")
+        val stepY = sz * 0.94f; val startY = cy - ((lines.size - 1) * stepY) * 0.5f
+        val fm = pBase.fontMetrics; val shift = -(fm.ascent + fm.descent) * 0.5f
+
+        canvas.save(); canvas.scale(0.88f, 1.32f, cx, cy)
+        lines.forEachIndexed { i, l ->
+            val y = startY + i * stepY + shift
+            canvas.drawText(l, cx - off, y - off * 0.35f, pCyan)
+            canvas.drawText(l, cx + off, y + off * 0.35f, pMag)
+            canvas.drawText(l, cx, y, pBase)
+        }
+        canvas.restore()
+        drawInfoAt(canvas, cx, cy, sz * (if (cfg.stacked) 1.35f else 0.80f), info, cfg.datePos, infoPaint)
+    }
+
+    private fun drawRetroFlipClock(
+        canvas: Canvas, w: Int, cx: Float, cy: Float,
+        hh: String, mm: String, info: String, cfg: ClockConfig,
+        tf: Typeface, c1: Int, infoPaint: Paint, alphaScale: Float
+    ) {
+        val sz = w * 0.25f * cfg.sizeFactor
+        val cardW = sz * 1.48f; val cardH = sz * 1.40f; val rad = cardW * 0.16f; val gap = sz * 0.16f
+        val bgTop = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb((215 * alphaScale).toInt().coerceIn(20, 235), 26, 28, 34) }
+        val hinge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb((235 * alphaScale).toInt().coerceIn(25, 255), 8, 9, 12); strokeWidth = maxOf(3f, w * 0.006f) }
+        val textP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = c1; typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            textAlign = Paint.Align.CENTER; textSize = sz * 1.05f
+        }
+        val fm = textP.fontMetrics; val shift = -(fm.ascent + fm.descent) * 0.5f
+
+        fun drawCard(r: RectF, label: String) {
+            canvas.drawRoundRect(r, rad, rad, bgTop)
+            canvas.drawText(label, r.centerX(), r.centerY() + shift, textP)
+            canvas.drawLine(r.left, r.centerY(), r.right, r.centerY(), hinge)
+        }
+
+        if (cfg.stacked) {
+            val topR = RectF(cx - cardW * 0.5f, cy - cardH - gap * 0.5f, cx + cardW * 0.5f, cy - gap * 0.5f)
+            val botR = RectF(cx - cardW * 0.5f, cy + gap * 0.5f, cx + cardW * 0.5f, cy + cardH + gap * 0.5f)
+            drawCard(topR, hh); drawCard(botR, mm)
+            drawInfoAt(canvas, cx, cy, cardH + gap, info, cfg.datePos, infoPaint)
+        } else {
+            val leftR = RectF(cx - cardW - gap * 0.5f, cy - cardH * 0.5f, cx - gap * 0.5f, cy + cardH * 0.5f)
+            val rightR = RectF(cx + gap * 0.5f, cy - cardH * 0.5f, cx + cardW + gap * 0.5f, cy + cardH * 0.5f)
+            drawCard(leftR, hh); drawCard(rightR, mm)
+            drawInfoAt(canvas, cx, cy, cardH * 0.65f, info, cfg.datePos, infoPaint)
         }
     }
 

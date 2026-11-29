@@ -271,10 +271,19 @@ class MainActivity : AppCompatActivity() {
 
         val infoText = TextView(this).apply {
             text = """
-                Spatial3D • Version 4.3
+                Spatial3D • Version 4.4
+                Developer: Pratyush Waghmare (Boss)
                 Engine: OpenGL ES 2.0 + ONNX Neural AI (RMBG-1.4 & MI-GAN)
 
-                ━━ v4.3 (Current) ━━
+                ━━ v4.4 (Current) ━━
+                • Visual Clock Face Preview Slider: live mini-preview cards with names underneath
+                • Fixed Auto Color selection for clock face (samples actual wallpaper luminance & vibrant accent so clock stays readable on bright & dark wallpapers)
+                • Added 6 trending Clock Faces (24 total): Liquid Glass, OOS Flux, Nothing Dot, Pixel Bold, Chromatic 3D, Retro Flip
+                • Added 6 trending Text Fonts (20 total): Liquid Glass, Chrome Metal, Gradient Pop, Chromatic RGB, Editorial Serif, Bubble Bold
+                • Fixed Clock Studio clipped tabs & theme accent consistency + added crisp OOS 17-style vector icons across buttons
+                • Added Developer credit (Pratyush Waghmare / Boss)
+
+                ━━ v4.3 ━━
                 • Added separate individual X, Y, and Z axis ↺ reset buttons (for both Clock and Custom Text)
                 • Added App Theme Accent Color picker (8 Material You palettes) + Button Scale & Text Scale (85%–125%) in 🧠 AI & Engine Settings
                 • Fixed 90° sideways photo import bug via automatic EXIF upright orientation + added 1-tap ↻ 90° manual rotate pills on Lock & Home cards

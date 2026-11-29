@@ -73,7 +73,7 @@
                     android:paddingTop="6dp"
                     android:paddingEnd="12dp"
                     android:paddingBottom="6dp"
-                    android:text="ⓘ v4.3"
+                    android:text="ⓘ v4.4"
                     android:textColor="#E8A87C"
                     android:textSize="12sp"
                     android:textStyle="bold" />
@@ -383,7 +383,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="4dp"
-                        android:text="✨ Transitions"
+                        android:text="Transitions"
                         android:textColor="#FFFFFF"
                         android:textSize="13sp"
                         android:textStyle="bold" />
@@ -419,7 +419,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="4dp"
-                        android:text="🌙 Always-On"
+                        android:text="Always-On"
                         android:textColor="#FFFFFF"
                         android:textSize="13sp"
                         android:textStyle="bold" />
@@ -441,7 +441,12 @@
             android:layout_width="match_parent"
             android:layout_height="52dp"
             android:layout_marginBottom="12dp"
-            android:text="⚡ Apply 3D Live Wallpaper"
+            android:text="Apply 3D Live Wallpaper"
+            app:icon="@drawable/ic_oos_apply"
+            app:iconGravity="textStart"
+            app:iconPadding="8dp"
+            app:iconSize="18dp"
+            app:iconTint="#FFFFFF"
             android:textColor="#000000"
             android:textSize="15sp"
             android:textStyle="bold"
@@ -475,7 +480,10 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="4dp"
-                        android:text="🎬"
+                        android:text=""
+                        android:visibility="gone" />
+                    <ImageView android:layout_width="22dp" android:layout_height="22dp" android:layout_marginBottom="4dp" android:src="@drawable/ic_oos_video" app:tint="#D0BCFF" />
+                    <View android:layout_width="0dp" android:layout_height="0dp"
                         android:textSize="18sp" />
 
                     <TextView
@@ -508,7 +516,10 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="4dp"
-                        android:text="❖"
+                        android:text=""
+                        android:visibility="gone" />
+                    <ImageView android:layout_width="22dp" android:layout_height="22dp" android:layout_marginBottom="4dp" android:src="@drawable/ic_oos_dual" app:tint="#D0BCFF" />
+                    <View android:layout_width="0dp" android:layout_height="0dp"
                         android:textColor="#E8A87C"
                         android:textSize="18sp" />
 
@@ -542,7 +553,10 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="4dp"
-                        android:text="💾"
+                        android:text=""
+                        android:visibility="gone" />
+                    <ImageView android:layout_width="22dp" android:layout_height="22dp" android:layout_marginBottom="4dp" android:src="@drawable/ic_oos_bookmark" app:tint="#D0BCFF" />
+                    <View android:layout_width="0dp" android:layout_height="0dp"
                         android:textSize="18sp" />
 
                     <TextView
@@ -656,5 +670,15 @@
                     android:thumbTint="#FFFFFF" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:layout_marginBottom="10dp"
+            android:gravity="center"
+            android:text="Spatial3D v4.4 • Developed by Pratyush Waghmare (Boss)"
+            android:textColor="#6B7280"
+            android:textSize="11sp" />
     </LinearLayout>
 </ScrollView>

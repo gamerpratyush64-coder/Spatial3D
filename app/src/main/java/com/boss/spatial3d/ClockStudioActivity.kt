@@ -9,6 +9,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -109,6 +110,7 @@ class ClockStudioActivity : AppCompatActivity() {
 
     private var suppressSeekCallbacks = false
     private var isDrawerOpen = false
+    private var loadedPhotoBmp: Bitmap? = null
     private var handleDownY = 0f
 
     private val pickClockJson = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -270,6 +272,9 @@ class ClockStudioActivity : AppCompatActivity() {
 
         clockPreviewView.onClockTransformChanged = { x, y, size ->
             config = config.copy(xPos = x, yPos = y, sizeFactor = size)
+            if (config.autoColor) {
+                loadedPhotoBmp?.let { ClockStyleRenderer.computeAndSaveAutoColor(this, it, x, y) }
+            }
             syncSlidersFromConfig()
         }
         clockPreviewView.onTextTransformChanged = { id, x, y, size ->
@@ -489,8 +494,14 @@ class ClockStudioActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val active = DepthGenerator.loadActivePreview(this@ClockStudioActivity, targetMode)
             if (active != null) {
+                loadedPhotoBmp = active.first
                 val fg = buildForegroundCutout(active.first, active.second)
                 clockPreviewView.setWallpaperLayers(active.first, fg)
+                if (config.autoColor) {
+                    ClockStyleRenderer.computeAndSaveAutoColor(this@ClockStudioActivity, active.first, config.xPos, config.yPos)
+                    buildColorSwatches()
+                    updatePreview()
+                }
             }
         }
     }
@@ -687,17 +698,23 @@ class ClockStudioActivity : AppCompatActivity() {
         clockOptionsGroup.visibility = if (activeTab == "clock") View.VISIBLE else View.GONE
         textOptionsGroup.visibility = if (activeTab == "text") View.VISIBLE else View.GONE
 
-        val onBg = ColorStateList.valueOf(Color.parseColor("#D0BCFF"))
+        val pal = AppThemeConfig.getPalette(this)
+        val onBg = ColorStateList.valueOf(pal.accent)
         val offBg = ColorStateList.valueOf(Color.parseColor("#2B2930"))
+        val onFg = pal.onAccent
+        val offFg = Color.parseColor("#E6E1E5")
         btnTabClock.backgroundTintList = if (activeTab == "clock") onBg else offBg
-        btnTabClock.setTextColor(Color.parseColor(if (activeTab == "clock") "#381E72" else "#E6E1E5"))
+        btnTabClock.setTextColor(if (activeTab == "clock") onFg else offFg)
+        btnTabClock.iconTint = ColorStateList.valueOf(if (activeTab == "clock") onFg else offFg)
         btnTabText.backgroundTintList = if (activeTab == "text") onBg else offBg
-        btnTabText.setTextColor(Color.parseColor(if (activeTab == "text") "#381E72" else "#E6E1E5"))
+        btnTabText.setTextColor(if (activeTab == "text") onFg else offFg)
+        btnTabText.iconTint = ColorStateList.valueOf(if (activeTab == "text") onFg else offFg)
     }
 
     private fun setDrawerOpen(open: Boolean) {
         isDrawerOpen = open
         optionsScroll.visibility = if (open) View.VISIBLE else View.GONE
+        studioTabRow.visibility = if (open && targetMode != "home") View.VISIBLE else View.GONE
         seekOptionsSlider.progress = if (open) 100 else 0
         tvDrawerToggleHint.text = if (open) "▼ Slide down or tap wallpaper to hide" else "▲ Tap clock/text or slide to style"
     }
@@ -769,13 +786,14 @@ class ClockStudioActivity : AppCompatActivity() {
         seekTextRotZ.progress = (rz + 180).coerceIn(0, 360); tvTextRotZVal.text = "${rz}°"
         suppressSeekCallbacks = false
 
-        val onBg = ColorStateList.valueOf(Color.parseColor("#D0BCFF"))
+        val pal = AppThemeConfig.getPalette(this)
+        val onBg = ColorStateList.valueOf(pal.accent)
         val offBg = ColorStateList.valueOf(Color.parseColor("#2B2930"))
         val behind = sel?.behindSubject ?: true
         btnTextDepthBehind.backgroundTintList = if (behind) onBg else offBg
-        btnTextDepthBehind.setTextColor(Color.parseColor(if (behind) "#381E72" else "#E6E1E5"))
+        btnTextDepthBehind.setTextColor(if (behind) pal.onAccent else Color.parseColor("#E6E1E5"))
         btnTextDepthFront.backgroundTintList = if (!behind) onBg else offBg
-        btnTextDepthFront.setTextColor(Color.parseColor(if (!behind) "#381E72" else "#E6E1E5"))
+        btnTextDepthFront.setTextColor(if (!behind) pal.onAccent else Color.parseColor("#E6E1E5"))
     }
 
     private fun buildTextItemChips() {
@@ -933,60 +951,139 @@ class ClockStudioActivity : AppCompatActivity() {
 
     private fun buildStyleChips() {
         styleContainer.removeAllViews()
+        val pal = AppThemeConfig.getPalette(this)
+
+        fun addVisualStyleCard(
+            title: String,
+            styleIdx: Int,
+            customId: String?,
+            selected: Boolean,
+            onClick: () -> Unit,
+            onLongClick: (() -> Boolean)? = null
+        ) {
+            val card = MaterialCardView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(92), dp(104)).apply { marginEnd = dp(10) }
+                radius = dp(14).toFloat()
+                setCardBackgroundColor(Color.parseColor(if (selected) "#272833" else "#16171D"))
+                strokeWidth = dp(if (selected) 2 else 1)
+                strokeColor = if (selected) pal.accent else Color.parseColor("#32333E")
+                cardElevation = 0f
+                setOnClickListener { onClick() }
+                if (onLongClick != null) setOnLongClickListener { onLongClick() }
+            }
+
+            val col = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(dp(6), dp(6), dp(6), dp(6))
+            }
+
+            val previewImg = ImageView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                val bmp = ClockStyleRenderer.renderStylePreviewBitmap(
+                    context = this@ClockStudioActivity,
+                    styleIdx = styleIdx,
+                    customClockId = customId,
+                    width = 164,
+                    height = 122,
+                    colorInt = if (selected) pal.accent else Color.WHITE
+                )
+                setImageBitmap(bmp)
+            }
+
+            val tvName = TextView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = dp(4)
+                }
+                text = title
+                textSize = 10.5f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                gravity = Gravity.CENTER
+                setTextColor(if (selected) pal.accent else Color.parseColor("#CAC4D0"))
+                if (selected) setTypeface(null, android.graphics.Typeface.BOLD)
+            }
+
+            col.addView(previewImg)
+            col.addView(tvName)
+            card.addView(col)
+            styleContainer.addView(card)
+        }
+
         for (spec in ClockStyleRenderer.listCustomClocks(this)) {
             val selected = config.customClockId == spec.id
-            styleContainer.addView(MaterialButton(this).apply {
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(44)).apply { marginEnd = dp(8) }
-                text = "★ ${spec.name}"; textSize = 13f; cornerRadius = dp(13)
-                backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (selected) "#D0BCFF" else "#2B2930"))
-                setTextColor(Color.parseColor(if (selected) "#381E72" else "#E6E1E5"))
-                setOnClickListener { config = config.copy(customClockId = spec.id); buildStyleChips(); updatePreview() }
-                setOnLongClickListener {
+            addVisualStyleCard(
+                title = "★ ${spec.name}",
+                styleIdx = 0,
+                customId = spec.id,
+                selected = selected,
+                onClick = { config = config.copy(customClockId = spec.id); buildStyleChips(); updatePreview() },
+                onLongClick = {
                     ClockStyleRenderer.deleteCustomClock(this@ClockStudioActivity, spec.id)
                     if (config.customClockId == spec.id) config = config.copy(customClockId = null)
                     buildStyleChips(); updatePreview()
-                    Toast.makeText(this@ClockStudioActivity, "Deleted ${spec.name}", Toast.LENGTH_SHORT).show(); true
+                    Toast.makeText(this@ClockStudioActivity, "Deleted ${spec.name}", Toast.LENGTH_SHORT).show()
+                    true
                 }
-            })
+            )
         }
+
         ClockStyleRenderer.STYLE_NAMES.forEachIndexed { idx, name ->
             val selected = config.customClockId == null && config.style == idx
-            styleContainer.addView(MaterialButton(this).apply {
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(44)).apply { marginEnd = dp(8) }
-                text = name; textSize = 13f; cornerRadius = dp(13)
-                backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (selected) "#D0BCFF" else "#2B2930"))
-                setTextColor(Color.parseColor(if (selected) "#381E72" else "#E6E1E5"))
-                setOnClickListener { config = config.copy(style = idx, customClockId = null); buildStyleChips(); updatePreview() }
-            })
+            addVisualStyleCard(
+                title = name,
+                styleIdx = idx,
+                customId = null,
+                selected = selected,
+                onClick = { config = config.copy(style = idx, customClockId = null); buildStyleChips(); updatePreview() }
+            )
         }
     }
 
     private fun buildColorSwatches() {
         colorContainer.removeAllViews()
+        val pal = AppThemeConfig.getPalette(this)
+
         colorContainer.addView(MaterialCardView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(64), dp(36)).apply { marginEnd = dp(10) }
-            radius = dp(12).toFloat(); setCardBackgroundColor(Color.parseColor("#381E72"))
-            strokeWidth = dp(1); strokeColor = Color.parseColor("#D0BCFF")
-            addView(TextView(context).apply { text = "Wheel"; textSize = 12.5f; setTextColor(Color.parseColor("#EADDFF")); gravity = Gravity.CENTER })
+            layoutParams = LinearLayout.LayoutParams(dp(64), dp(38)).apply { marginEnd = dp(10) }
+            radius = dp(12).toFloat(); setCardBackgroundColor(pal.container)
+            strokeWidth = dp(1); strokeColor = pal.accent
+            addView(TextView(context).apply { text = "Wheel"; textSize = 11.5f; setTextColor(pal.onContainer); gravity = Gravity.CENTER })
             setOnClickListener { showColorWheelDialog(forText = false) }
         })
 
+        // Working Auto Color pill showing the real extracted contrast color
+        val autoColor = ClockStyleRenderer.loadAutoExtractedColor(this)
+        val autoLuma = 0.299 * Color.red(autoColor) + 0.587 * Color.green(autoColor) + 0.114 * Color.blue(autoColor)
         colorContainer.addView(MaterialCardView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(48), dp(36)).apply { marginEnd = dp(10) }
-            radius = dp(12).toFloat(); setCardBackgroundColor(Color.parseColor("#2B2930"))
+            layoutParams = LinearLayout.LayoutParams(dp(58), dp(38)).apply { marginEnd = dp(10) }
+            radius = dp(12).toFloat()
+            setCardBackgroundColor(if (config.autoColor) autoColor else Color.parseColor("#2B2930"))
             strokeWidth = dp(if (config.autoColor) 3 else 1)
-            strokeColor = Color.parseColor(if (config.autoColor) "#D0BCFF" else "#49454F")
-            addView(TextView(context).apply { text = "Auto"; textSize = 12.5f; setTextColor(Color.WHITE); gravity = Gravity.CENTER })
-            setOnClickListener { config = config.copy(autoColor = true); buildColorSwatches(); updatePreview() }
+            strokeColor = if (config.autoColor) pal.accent else Color.parseColor("#49454F")
+            addView(TextView(context).apply {
+                text = "Auto"; textSize = 11.5f; gravity = Gravity.CENTER
+                setTextColor(if (config.autoColor && autoLuma > 145) Color.parseColor("#111318") else Color.WHITE)
+            })
+            setOnClickListener {
+                val bmp = loadedPhotoBmp
+                if (bmp != null) {
+                    ClockStyleRenderer.computeAndSaveAutoColor(this@ClockStudioActivity, bmp, config.xPos, config.yPos)
+                }
+                config = config.copy(autoColor = true)
+                buildColorSwatches()
+                updatePreview()
+            }
         })
 
         ClockStyleRenderer.PRESET_COLORS.forEach { colorVal ->
             val selected = !config.autoColor && config.colorInt == colorVal
             colorContainer.addView(MaterialCardView(this).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(10) }
+                layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(10) }
                 radius = dp(12).toFloat(); setCardBackgroundColor(colorVal)
                 strokeWidth = dp(if (selected) 3 else 1)
-                strokeColor = Color.parseColor(if (selected) "#D0BCFF" else "#49454F")
+                strokeColor = if (selected) pal.accent else Color.parseColor("#49454F")
                 setOnClickListener { config = config.copy(autoColor = false, colorInt = colorVal); buildColorSwatches(); updatePreview() }
             })
         }
@@ -995,6 +1092,10 @@ class ClockStudioActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         AppThemeConfig.applyToActivity(this)
+        switchTab(activeTab)
+        buildStyleChips()
+        buildColorSwatches()
+        updateToggleButtons()
     }
 
     private fun stylePill(btn: MaterialButton, selected: Boolean) {
