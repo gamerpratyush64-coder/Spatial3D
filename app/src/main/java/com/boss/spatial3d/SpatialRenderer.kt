@@ -32,6 +32,8 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
     @Volatile var zoom = 1.05f
     @Volatile var needsReload = true
     @Volatile var useVideoBg = false
+    @Volatile var useSeparateHome = false
+    @Volatile var isLockscreen = true
 
     @Volatile var clockConfig = ClockConfig()
     @Volatile var targetClockAlpha = 0f
@@ -40,7 +42,10 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
 
     private var photoProgram = 0
     private var videoProgram = 0
-    private val textures = IntArray(4)
+    private val textures = IntArray(4)       // 0=lockBg, 1=lockPhoto, 2=lockMask, 3=clock
+    private val homeTextures = IntArray(3)   // 0=homeBg, 1=homePhoto, 2=homeMask
+    private var hasHomeTextures = false
+
     private var videoTexId = 0
     private var videoSurfaceTexture: SurfaceTexture? = null
     private var videoSurface: Surface? = null
@@ -48,7 +53,8 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
     @Volatile private var videoFrameAvailable = false
 
     private var screenRatio = 0.46f
-    private var imageRatio = 0.46f
+    private var lockRatio = 0.46f
+    private var homeRatio = 0.46f
     private var videoRatio = 0.46f
     private var lastTimeKey = ""
 
@@ -149,6 +155,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         photoProgram = createProgram(vertexShaderCode, photoFragmentShader)
         videoProgram = createProgram(vertexShaderCode, videoFragmentShader)
         GLES20.glGenTextures(4, textures, 0)
+        GLES20.glGenTextures(3, homeTextures, 0)
 
         val vTex = IntArray(1)
         GLES20.glGenTextures(1, vTex, 0)
@@ -159,11 +166,8 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
 
-        videoSurfaceTexture = SurfaceTexture(videoTexId).apply {
-            setOnFrameAvailableListener { videoFrameAvailable = true }
-        }
+        videoSurfaceTexture = SurfaceTexture(videoTexId).apply { setOnFrameAvailableListener { videoFrameAvailable = true } }
         videoSurface = Surface(videoSurfaceTexture)
-
         needsReload = true
         needsClockRedraw = true
     }
@@ -174,20 +178,9 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         needsClockRedraw = true
     }
 
-    fun pauseVideo() {
-        try { if (mediaPlayer?.isPlaying == true) mediaPlayer?.pause() } catch (_: Exception) {}
-    }
-
-    fun resumeVideo() {
-        if (useVideoBg) {
-            try { mediaPlayer?.start() } catch (_: Exception) {}
-        }
-    }
-
-    fun releaseVideo() {
-        try { mediaPlayer?.stop(); mediaPlayer?.release() } catch (_: Exception) {}
-        mediaPlayer = null
-    }
+    fun pauseVideo() { try { if (mediaPlayer?.isPlaying == true) mediaPlayer?.pause() } catch (_: Exception) {} }
+    fun resumeVideo() { if (useVideoBg) try { mediaPlayer?.start() } catch (_: Exception) {} }
+    fun releaseVideo() { try { mediaPlayer?.stop(); mediaPlayer?.release() } catch (_: Exception) {}; mediaPlayer = null }
 
     override fun onDrawFrame(gl: GL10?) {
         if (needsReload) {
@@ -207,7 +200,6 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         clockAlpha = if (abs(diff) < 0.01f) targetClockAlpha else clockAlpha + diff * 0.18f
 
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
-
         val effectiveZoom = (1.0f + intensity * 1.45f).coerceIn(1.02f, 1.09f)
         val hasClockOrText = clockConfig.enabled || clockConfig.customText.isNotBlank()
 
@@ -220,28 +212,30 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             val scaleX = if (videoRatio > screenRatio) screenRatio / videoRatio else 1f
             val scaleY = if (videoRatio < screenRatio) videoRatio / screenRatio else 1f
             bindQuad(videoProgram)
-
             GLES20.glUniform2f(GLES20.glGetUniformLocation(videoProgram, "uScale"), scaleX, scaleY)
             GLES20.glUniform2f(GLES20.glGetUniformLocation(videoProgram, "uOffset"), tiltX, tiltY)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uIntensity"), intensity)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uZoom"), effectiveZoom)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uClockAlpha"), if (hasClockOrText) clockAlpha else 0f)
-
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
             GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, videoTexId)
             GLES20.glUniform1i(GLES20.glGetUniformLocation(videoProgram, "uVideoBg"), 0)
-
             GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures[3])
             GLES20.glUniform1i(GLES20.glGetUniformLocation(videoProgram, "uClock"), 1)
-
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
             return
         }
 
+        val showHome = !isLockscreen && useSeparateHome && hasHomeTextures
+        val activeRatio = if (showHome) homeRatio else lockRatio
+        val bgTex = if (showHome) homeTextures[0] else textures[0]
+        val photoTex = if (showHome) homeTextures[1] else textures[1]
+        val maskTex = if (showHome) homeTextures[2] else textures[2]
+
         GLES20.glUseProgram(photoProgram)
-        val scaleX = if (imageRatio > screenRatio) screenRatio / imageRatio else 1f
-        val scaleY = if (imageRatio < screenRatio) imageRatio / screenRatio else 1f
+        val scaleX = if (activeRatio > screenRatio) screenRatio / activeRatio else 1f
+        val scaleY = if (activeRatio < screenRatio) activeRatio / screenRatio else 1f
         bindQuad(photoProgram)
 
         GLES20.glUniform2f(GLES20.glGetUniformLocation(photoProgram, "uScale"), scaleX, scaleY)
@@ -252,15 +246,15 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         GLES20.glUniform1f(GLES20.glGetUniformLocation(photoProgram, "uClockBehind"), if (clockConfig.behindSubject) 1f else 0f)
 
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures[0])
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, bgTex)
         GLES20.glUniform1i(GLES20.glGetUniformLocation(photoProgram, "uBg"), 0)
 
         GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures[1])
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, photoTex)
         GLES20.glUniform1i(GLES20.glGetUniformLocation(photoProgram, "uPhoto"), 1)
 
         GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures[2])
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, maskTex)
         GLES20.glUniform1i(GLES20.glGetUniformLocation(photoProgram, "uMask"), 2)
 
         GLES20.glActiveTexture(GLES20.GL_TEXTURE3)
@@ -284,55 +278,67 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
     private fun setupVideoPlayer() {
         releaseVideo()
         val videoFile = File(context.filesDir, "bg_video.mp4")
-        if (!videoFile.exists() || videoSurface == null) {
-            useVideoBg = false
-            loadTextures()
-            return
-        }
+        if (!videoFile.exists() || videoSurface == null) { useVideoBg = false; loadTextures(); return }
         try {
-            val mp = MediaPlayer().apply {
-                setDataSource(videoFile.absolutePath)
-                setSurface(videoSurface)
-                isLooping = true
-                setVolume(0f, 0f)
-                setOnVideoSizeChangedListener { _, vw, vh ->
-                    if (vw > 0 && vh > 0) videoRatio = vw.toFloat() / vh.toFloat()
-                }
-                prepare()
-                start()
+            mediaPlayer = MediaPlayer().apply {
+                setDataSource(videoFile.absolutePath); setSurface(videoSurface)
+                isLooping = true; setVolume(0f, 0f)
+                setOnVideoSizeChangedListener { _, vw, vh -> if (vw > 0 && vh > 0) videoRatio = vw.toFloat() / vh.toFloat() }
+                prepare(); start()
             }
-            mediaPlayer = mp
-        } catch (_: Exception) {
-            useVideoBg = false
-            loadTextures()
-        }
+        } catch (_: Exception) { useVideoBg = false; loadTextures() }
     }
 
     private fun updateClockTexture() {
         val cw = 720
         val ch = (cw / screenRatio).toInt().coerceIn(720, 1680)
         val bmp = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bmp)
-        canvas.drawColor(Color.TRANSPARENT)
+        val canvas = Canvas(bmp); canvas.drawColor(Color.TRANSPARENT)
         ClockStyleRenderer.drawClock(canvas, cw, ch, clockConfig, context = context)
-        uploadTexture(textures[3], bmp)
-        bmp.recycle()
+        uploadTexture(textures[3], bmp); bmp.recycle()
     }
 
     private fun loadTextures() {
+        val opts = BitmapFactory.Options().apply { inScaled = false; inPreferredConfig = Bitmap.Config.ARGB_8888 }
+
+        // Lockscreen textures
         val photoFile = File(context.filesDir, "photo.png")
         val depthFile = File(context.filesDir, "depth.png")
         val bgFile = File(context.filesDir, "bg.png")
-        if (!photoFile.exists() || !depthFile.exists()) return
-        val opts = BitmapFactory.Options().apply { inScaled = false; inPreferredConfig = Bitmap.Config.ARGB_8888 }
-        val photoBmp = BitmapFactory.decodeFile(photoFile.absolutePath, opts) ?: return
-        val depthBmp = BitmapFactory.decodeFile(depthFile.absolutePath, opts) ?: return
-        val bgBmp = if (bgFile.exists()) BitmapFactory.decodeFile(bgFile.absolutePath, opts) else null
-        imageRatio = photoBmp.width.toFloat() / photoBmp.height.toFloat()
-        uploadTexture(textures[0], bgBmp ?: photoBmp)
-        uploadTexture(textures[1], photoBmp)
-        uploadTexture(textures[2], depthBmp)
-        bgBmp?.recycle(); photoBmp.recycle(); depthBmp.recycle()
+        if (photoFile.exists() && depthFile.exists()) {
+            val photoBmp = BitmapFactory.decodeFile(photoFile.absolutePath, opts)
+            val depthBmp = BitmapFactory.decodeFile(depthFile.absolutePath, opts)
+            val bgBmp = if (bgFile.exists()) BitmapFactory.decodeFile(bgFile.absolutePath, opts) else null
+            if (photoBmp != null && depthBmp != null) {
+                lockRatio = photoBmp.width.toFloat() / photoBmp.height.toFloat()
+                uploadTexture(textures[0], bgBmp ?: photoBmp)
+                uploadTexture(textures[1], photoBmp)
+                uploadTexture(textures[2], depthBmp)
+            }
+            bgBmp?.recycle(); photoBmp?.recycle(); depthBmp?.recycle()
+        }
+
+        // Homescreen textures (if separate home wallpaper exists)
+        val hPhotoFile = File(context.filesDir, "home_photo.png")
+        val hDepthFile = File(context.filesDir, "home_depth.png")
+        val hBgFile = File(context.filesDir, "home_bg.png")
+        if (hPhotoFile.exists() && hDepthFile.exists()) {
+            val hp = BitmapFactory.decodeFile(hPhotoFile.absolutePath, opts)
+            val hd = BitmapFactory.decodeFile(hDepthFile.absolutePath, opts)
+            val hb = if (hBgFile.exists()) BitmapFactory.decodeFile(hBgFile.absolutePath, opts) else null
+            if (hp != null && hd != null) {
+                homeRatio = hp.width.toFloat() / hp.height.toFloat()
+                uploadTexture(homeTextures[0], hb ?: hp)
+                uploadTexture(homeTextures[1], hp)
+                uploadTexture(homeTextures[2], hd)
+                hasHomeTextures = true
+            } else {
+                hasHomeTextures = false
+            }
+            hb?.recycle(); hp?.recycle(); hd?.recycle()
+        } else {
+            hasHomeTextures = false
+        }
     }
 
     private fun uploadTexture(texId: Int, bmp: Bitmap) {
@@ -346,8 +352,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
 
     private fun compileShader(type: Int, code: String): Int {
         val shader = GLES20.glCreateShader(type)
-        GLES20.glShaderSource(shader, code)
-        GLES20.glCompileShader(shader)
+        GLES20.glShaderSource(shader, code); GLES20.glCompileShader(shader)
         return shader
     }
 

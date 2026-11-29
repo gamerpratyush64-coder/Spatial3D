@@ -9,6 +9,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.os.Bundle
 import android.view.View
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -26,6 +27,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
 
@@ -43,11 +45,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnLassoIsolate: MaterialButton
     private lateinit var btnSaveMask: MaterialButton
     private lateinit var recentsEmpty: TextView
+    private lateinit var recentsScroll: HorizontalScrollView
     private lateinit var recentsContainer: LinearLayout
     private lateinit var tvIntensityValue: TextView
     private lateinit var intensitySeek: SeekBar
-    private lateinit var seekOpenClockSlider: SeekBar
-    private lateinit var tvModeBadge: TextView
+    private lateinit var tvTargetPill: TextView
+    private lateinit var tvDualModeState: TextView
+
+    private var currentTarget = "lock" // "lock" or "home"
 
     private val pickPhoto = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
@@ -55,15 +60,19 @@ class MainActivity : AppCompatActivity() {
             progressBar.visibility = View.VISIBLE
             lifecycleScope.launch {
                 try {
-                    val (photo, mask, _) = DepthGenerator.processAndSave(this@MainActivity, uri)
-                    getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
-                        .edit().putBoolean("use_video_bg", false).apply()
+                    val (photo, mask, _) = DepthGenerator.processAndSave(this@MainActivity, uri, currentTarget)
+                    val prefs = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).edit()
+                        .putBoolean("use_video_bg", false)
+                    if (currentTarget == "home") prefs.putBoolean("use_separate_home", true)
+                    prefs.apply()
+
                     maskEditorView.setImageAndMask(photo, mask)
-                    maskEditorView.clockPreviewConfig = ClockConfig.load(this@MainActivity)
+                    updateClockPreviewOverlay()
                     emptyHint.visibility = View.GONE
-                    updateModeBadge()
+                    updateDualModeBadge()
                     refreshRecents()
-                    Toast.makeText(this@MainActivity, "3D Depth Ready!", Toast.LENGTH_SHORT).show()
+                    val label = if (currentTarget == "home") "Homescreen" else "Lockscreen"
+                    Toast.makeText(this@MainActivity, "$label 3D Depth Ready!", Toast.LENGTH_SHORT).show()
                 } catch (e: Exception) {
                     Toast.makeText(this@MainActivity, "Error: ${e.message}", Toast.LENGTH_LONG).show()
                 } finally {
@@ -87,8 +96,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
                         .edit().putBoolean("use_video_bg", true).apply()
-                    updateModeBadge()
-                    Toast.makeText(this@MainActivity, "Live Video Wallpaper Ready! Tap Apply.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, "Live Video Wallpaper Ready! Tap Apply 3D.", Toast.LENGTH_LONG).show()
                 } catch (e: Exception) {
                     Toast.makeText(this@MainActivity, "Video Error: ${e.message}", Toast.LENGTH_LONG).show()
                 } finally {
@@ -116,11 +124,12 @@ class MainActivity : AppCompatActivity() {
         btnLassoIsolate = findViewById(R.id.btnLassoIsolate)
         btnSaveMask = findViewById(R.id.btnSaveMask)
         recentsEmpty = findViewById(R.id.recentsEmpty)
+        recentsScroll = findViewById(R.id.recentsScroll)
         recentsContainer = findViewById(R.id.recentsContainer)
         tvIntensityValue = findViewById(R.id.tvIntensityValue)
         intensitySeek = findViewById(R.id.intensitySeek)
-        seekOpenClockSlider = findViewById(R.id.seekOpenClockSlider)
-        tvModeBadge = findViewById(R.id.tvModeBadge)
+        tvTargetPill = findViewById(R.id.tvTargetPill)
+        tvDualModeState = findViewById(R.id.tvDualModeState)
 
         val prefs = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
         val savedProgress = prefs.getInt("intensity_progress", 45)
@@ -142,37 +151,32 @@ class MainActivity : AppCompatActivity() {
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
 
-        // Tap directly on clock face in hero preview to open Clock Studio
+        // Tap clock on preview to open Clock Studio
         maskEditorView.onClockTapped = { openClockStudio() }
 
-        // OxygenOS-style Slide-to-Open Clock Studio bar
-        seekOpenClockSlider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                if (fromUser && p >= 82) {
-                    sb?.progress = 0
-                    openClockStudio()
-                }
-            }
-            override fun onStartTrackingTouch(sb: SeekBar?) {}
-            override fun onStopTrackingTouch(sb: SeekBar?) {
-                if ((sb?.progress ?: 0) < 82) sb?.progress = 0
-            }
-        })
-
-        // Hero card bottom bar: Pick Photo | Pick Video
-        findViewById<TextView>(R.id.btnHeroPickPhoto).setOnClickListener {
-            pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-        }
-        findViewById<TextView>(R.id.btnHeroPickVideo).setOnClickListener {
-            pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+        // Toggle between Lockscreen and Homescreen preview
+        tvTargetPill.setOnClickListener {
+            switchTarget(if (currentTarget == "lock") "home" else "lock")
         }
 
-        // Bento Grid Cards
+        // Top-right Bento Cards
         findViewById<MaterialCardView>(R.id.cardClockStudio).setOnClickListener { openClockStudio() }
         findViewById<MaterialCardView>(R.id.cardFixMask).setOnClickListener { toggleMaskEditor() }
 
-        // Floating white "Apply" pill on hero preview
-        findViewById<MaterialButton>(R.id.btnSetWallpaper).setOnClickListener {
+        // Middle 2-Column Bento Cards: Lockscreen Photo & Homescreen Photo
+        findViewById<MaterialCardView>(R.id.cardPickLock).setOnClickListener {
+            currentTarget = "lock"
+            tvTargetPill.text = "Lockscreen >"
+            pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        }
+        findViewById<MaterialCardView>(R.id.cardPickHome).setOnClickListener {
+            currentTarget = "home"
+            tvTargetPill.text = "Homescreen >"
+            pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        }
+
+        // Bottom 3-Column Mini Bento Tiles
+        findViewById<MaterialCardView>(R.id.tileApply3D).setOnClickListener {
             val intent = Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).apply {
                 putExtra(
                     WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
@@ -181,6 +185,18 @@ class MainActivity : AppCompatActivity() {
             }
             startActivity(intent)
         }
+        findViewById<MaterialCardView>(R.id.tileLiveVideo).setOnClickListener {
+            pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+        }
+        findViewById<MaterialCardView>(R.id.tileDualMode).setOnClickListener {
+            val current = prefs.getBoolean("use_separate_home", false)
+            prefs.edit().putBoolean("use_separate_home", !current).apply()
+            updateDualModeBadge()
+            Toast.makeText(this, if (!current) "Separate Lock & Home ON" else "Same Wallpaper for Both", Toast.LENGTH_SHORT).show()
+        }
+
+        // OnePlus-style Carousel scale effect on scroll
+        recentsScroll.viewTreeObserver.addOnScrollChangedListener { updateCarouselScale() }
 
         btnResetZoom.setOnClickListener { maskEditorView.resetZoom() }
 
@@ -210,11 +226,11 @@ class MainActivity : AppCompatActivity() {
             progressBar.visibility = View.VISIBLE
             lifecycleScope.launch {
                 try {
-                    val updated = DepthGenerator.saveEditedMask(this@MainActivity, edited)
+                    val updated = DepthGenerator.saveEditedMask(this@MainActivity, edited, currentTarget)
                     edited.recycle()
                     if (updated != null) {
                         maskEditorView.setImageAndMask(updated.first, updated.second)
-                        maskEditorView.clockPreviewConfig = ClockConfig.load(this@MainActivity)
+                        updateClockPreviewOverlay()
                     }
                     exitEditMode()
                     Toast.makeText(this@MainActivity, "Mask saved!", Toast.LENGTH_SHORT).show()
@@ -226,27 +242,52 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        lifecycleScope.launch {
-            val active = DepthGenerator.loadActivePreview(this@MainActivity)
-            if (active != null) {
-                maskEditorView.setImageAndMask(active.first, active.second)
-                maskEditorView.clockPreviewConfig = ClockConfig.load(this@MainActivity)
-                emptyHint.visibility = View.GONE
-            }
-            updateModeBadge()
-            refreshRecents()
-        }
+        updateDualModeBadge()
+        loadTargetPreview()
     }
 
     override fun onResume() {
         super.onResume()
-        maskEditorView.clockPreviewConfig = ClockConfig.load(this)
-        updateModeBadge()
+        updateClockPreviewOverlay()
+        updateDualModeBadge()
     }
 
-    private fun openClockStudio() {
-        startActivity(Intent(this, ClockStudioActivity::class.java))
+    private fun switchTarget(target: String) {
+        exitEditMode()
+        currentTarget = target
+        tvTargetPill.text = if (target == "home") "Homescreen >" else "Lockscreen >"
+        loadTargetPreview()
     }
+
+    private fun loadTargetPreview() {
+        lifecycleScope.launch {
+            val active = DepthGenerator.loadActivePreview(this@MainActivity, currentTarget)
+            if (active != null) {
+                maskEditorView.setImageAndMask(active.first, active.second)
+                updateClockPreviewOverlay()
+                emptyHint.visibility = View.GONE
+            } else {
+                emptyHint.visibility = View.VISIBLE
+            }
+            refreshRecents()
+        }
+    }
+
+    private fun updateClockPreviewOverlay() {
+        val cfg = ClockConfig.load(this)
+        maskEditorView.clockPreviewConfig = if (currentTarget == "home") {
+            cfg.copy(enabled = false, customText = "")
+        } else {
+            cfg
+        }
+    }
+
+    private fun updateDualModeBadge() {
+        val on = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).getBoolean("use_separate_home", false)
+        tvDualModeState.text = if (on) "Dual: ON" else "Dual: OFF"
+    }
+
+    private fun openClockStudio() { startActivity(Intent(this, ClockStudioActivity::class.java)) }
 
     private fun toggleMaskEditor() {
         if (maskEditorView.editMode) {
@@ -268,11 +309,6 @@ class MainActivity : AppCompatActivity() {
         btnResetZoom.visibility = View.GONE
     }
 
-    private fun updateModeBadge() {
-        val isVideo = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).getBoolean("use_video_bg", false)
-        tvModeBadge.text = if (isVideo) "LIVE VIDEO MODE" else "3D DEPTH MODE"
-    }
-
     private fun updateEditorButtons() {
         val inactive = ColorStateList.valueOf(Color.parseColor("#2C2C2E"))
         btnToolSmart.backgroundTintList = if (maskEditorView.toolMode == MaskEditorView.ToolMode.SMART_AUTO) ColorStateList.valueOf(Color.parseColor("#9333EA")) else inactive
@@ -287,18 +323,20 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshRecents() {
         val items = DepthGenerator.listRecents(this)
-        val activeId = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).getString("active_id", null)
+        val activeKey = if (currentTarget == "home") "active_home_id" else "active_id"
+        val activeId = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).getString(activeKey, null)
+
         recentsContainer.removeAllViews()
         recentsEmpty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
 
         for (item in items) {
             val isActive = item.id == activeId
             val card = MaterialCardView(this).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(68), dp(112)).apply { marginEnd = dp(10) }
-                radius = dp(16).toFloat(); cardElevation = 0f
+                layoutParams = LinearLayout.LayoutParams(dp(106), dp(184)).apply { marginEnd = dp(12) }
+                radius = dp(20).toFloat(); cardElevation = 0f
                 strokeWidth = dp(if (isActive) 2 else 1)
-                strokeColor = Color.parseColor(if (isActive) "#FFFFFF" else "#2C2C2E")
-                setCardBackgroundColor(Color.parseColor("#1C1C1E"))
+                strokeColor = Color.parseColor(if (isActive) "#FF6B6B" else "#2C2C2E")
+                setCardBackgroundColor(Color.parseColor("#161618"))
             }
             val img = ImageView(this).apply {
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT)
@@ -309,13 +347,19 @@ class MainActivity : AppCompatActivity() {
             card.setOnClickListener {
                 exitEditMode(); progressBar.visibility = View.VISIBLE
                 lifecycleScope.launch {
-                    val loaded = DepthGenerator.applyRecent(this@MainActivity, item.id)
+                    val loaded = DepthGenerator.applyRecent(this@MainActivity, item.id, currentTarget)
                     if (loaded != null) {
-                        getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).edit().putBoolean("use_video_bg", false).apply()
+                        val ed = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).edit()
+                            .putBoolean("use_video_bg", false)
+                        if (currentTarget == "home") ed.putBoolean("use_separate_home", true)
+                        ed.apply()
                         maskEditorView.setImageAndMask(loaded.first, loaded.second)
-                        maskEditorView.clockPreviewConfig = ClockConfig.load(this@MainActivity)
+                        updateClockPreviewOverlay()
                         emptyHint.visibility = View.GONE
-                        updateModeBadge(); refreshRecents()
+                        updateDualModeBadge()
+                        refreshRecents()
+                        val label = if (currentTarget == "home") "Homescreen" else "Lockscreen"
+                        Toast.makeText(this@MainActivity, "Applied to $label!", Toast.LENGTH_SHORT).show()
                     }
                     progressBar.visibility = View.GONE
                 }
@@ -326,6 +370,23 @@ class MainActivity : AppCompatActivity() {
                 true
             }
             recentsContainer.addView(card)
+        }
+        recentsContainer.post { updateCarouselScale() }
+    }
+
+    private fun updateCarouselScale() {
+        val scrollW = recentsScroll.width
+        if (scrollW <= 0) return
+        val centerX = recentsScroll.scrollX + scrollW * 0.5f
+        for (i in 0 until recentsContainer.childCount) {
+            val child = recentsContainer.getChildAt(i)
+            val childCenter = (child.left + child.right) * 0.5f
+            val dist = abs(centerX - childCenter) / (scrollW * 0.65f)
+            val factor = (1f - dist.coerceIn(0f, 1f))
+            val scale = 0.88f + factor * 0.12f
+            child.scaleX = scale
+            child.scaleY = scale
+            child.alpha = 0.68f + factor * 0.32f
         }
     }
 

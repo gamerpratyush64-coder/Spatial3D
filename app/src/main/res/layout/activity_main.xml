@@ -10,216 +10,217 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:paddingStart="18dp"
-        android:paddingTop="16dp"
-        android:paddingEnd="18dp"
+        android:paddingStart="16dp"
+        android:paddingTop="14dp"
+        android:paddingEnd="16dp"
         android:paddingBottom="24dp">
 
+        <!-- Header matching Personalize UI -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:layout_marginBottom="16dp"
+            android:text="Personalize"
+            android:textColor="#FFFFFF"
+            android:textSize="26sp"
+            android:textStyle="bold" />
+
+        <!-- Top Asymmetric Bento Grid: Tall Left Preview + 2 Stacked Right Cards -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:layout_marginBottom="16dp">
+            android:layout_height="340dp"
+            android:layout_marginBottom="12dp"
+            android:orientation="horizontal">
 
-            <TextView
+            <!-- Left Tall Preview Card (Lockscreen / Homescreen toggle pill at bottom) -->
+            <com.google.android.material.card.MaterialCardView
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:text="Wallpapers &amp; Style"
-                android:textColor="#FFFFFF"
-                android:textSize="24sp"
-                android:textStyle="bold" />
+                android:layout_marginEnd="6dp"
+                app:cardBackgroundColor="#121A1D"
+                app:cardCornerRadius="26dp"
+                app:cardElevation="0dp">
 
-            <TextView
-                android:id="@+id/tvModeBadge"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="#1C1C1E"
-                android:paddingStart="10dp"
-                android:paddingTop="4dp"
-                android:paddingEnd="10dp"
-                android:paddingBottom="4dp"
-                android:text="3D DEPTH MODE"
-                android:textColor="#A0ABC0"
-                android:textSize="10sp"
-                android:textStyle="bold" />
-        </LinearLayout>
-
-        <!-- OxygenOS / ColorOS Flux Themes Hero Card -->
-        <com.google.android.material.card.MaterialCardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="14dp"
-            app:cardBackgroundColor="#1C1C1E"
-            app:cardCornerRadius="28dp"
-            app:cardElevation="0dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="16dp">
-
-                <LinearLayout
+                <FrameLayout
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="12dp"
-                    android:orientation="horizontal">
+                    android:layout_height="match_parent">
+
+                    <com.boss.spatial3d.MaskEditorView
+                        android:id="@+id/maskEditorView"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent" />
 
                     <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="Spatial3D"
-                        android:textColor="#FFFFFF"
-                        android:textSize="18sp"
-                        android:textStyle="bold" />
-
-                    <LinearLayout
+                        android:id="@+id/emptyHint"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:gravity="end"
-                        android:orientation="vertical">
+                        android:layout_gravity="center"
+                        android:gravity="center"
+                        android:padding="12dp"
+                        android:text="Pick Lock or Home\nwallpaper below"
+                        android:textColor="#8E8E93"
+                        android:textSize="12sp" />
 
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Flux Themes"
-                            android:textColor="#FFFFFF"
-                            android:textSize="14sp"
-                            android:textStyle="bold" />
+                    <ProgressBar
+                        android:id="@+id/progressBar"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center"
+                        android:visibility="gone" />
 
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Tap clock to customize"
-                            android:textColor="#8E8E93"
-                            android:textSize="11sp" />
-                    </LinearLayout>
-                </LinearLayout>
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnResetZoom"
+                        android:layout_width="wrap_content"
+                        android:layout_height="30dp"
+                        android:layout_gravity="top|start"
+                        android:layout_margin="8dp"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:minWidth="0dp"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
+                        android:text="1x Zoom"
+                        android:textColor="#FFFFFF"
+                        android:textSize="10sp"
+                        android:visibility="gone"
+                        app:backgroundTint="#CC161618"
+                        app:cornerRadius="15dp" />
+
+                    <TextView
+                        android:id="@+id/tvTargetPill"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="bottom|start"
+                        android:layout_margin="12dp"
+                        android:background="#CC0B0D10"
+                        android:paddingStart="14dp"
+                        android:paddingTop="7dp"
+                        android:paddingEnd="14dp"
+                        android:paddingBottom="7dp"
+                        android:text="Lockscreen &gt;"
+                        android:textColor="#FFFFFF"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+                </FrameLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- Right Column: 2 Stacked Cards -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:orientation="vertical">
 
                 <com.google.android.material.card.MaterialCardView
-                    android:layout_width="210dp"
-                    android:layout_height="360dp"
-                    android:layout_gravity="center_horizontal"
-                    android:layout_marginBottom="14dp"
-                    app:cardBackgroundColor="#0D0D0F"
-                    app:cardCornerRadius="24dp"
-                    app:cardElevation="0dp"
-                    app:strokeColor="#2C2C2E"
-                    app:strokeWidth="1dp">
+                    android:id="@+id/cardClockStudio"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:layout_marginBottom="6dp"
+                    app:cardBackgroundColor="#161618"
+                    app:cardCornerRadius="26dp"
+                    app:cardElevation="0dp">
 
-                    <FrameLayout
+                    <LinearLayout
                         android:layout_width="match_parent"
-                        android:layout_height="match_parent">
-
-                        <com.boss.spatial3d.MaskEditorView
-                            android:id="@+id/maskEditorView"
-                            android:layout_width="match_parent"
-                            android:layout_height="match_parent" />
+                        android:layout_height="match_parent"
+                        android:gravity="bottom"
+                        android:orientation="vertical"
+                        android:padding="16dp">
 
                         <TextView
-                            android:id="@+id/emptyHint"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_gravity="center"
-                            android:gravity="center"
-                            android:padding="16dp"
-                            android:text="Pick a photo or video\nto build Flux 3D"
-                            android:textColor="#8E8E93"
-                            android:textSize="12sp" />
+                            android:layout_gravity="center_horizontal"
+                            android:layout_marginBottom="18dp"
+                            android:text="12:30"
+                            android:textColor="#E8A87C"
+                            android:textSize="32sp"
+                            android:textStyle="bold" />
 
-                        <ProgressBar
-                            android:id="@+id/progressBar"
-                            android:layout_width="wrap_content"
+                        <LinearLayout
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_gravity="center"
-                            android:visibility="gone" />
+                            android:orientation="horizontal">
 
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnResetZoom"
-                            android:layout_width="wrap_content"
-                            android:layout_height="32dp"
-                            android:layout_gravity="top|start"
-                            android:layout_margin="8dp"
-                            android:insetTop="0dp"
-                            android:insetBottom="0dp"
-                            android:minWidth="0dp"
-                            android:paddingStart="10dp"
-                            android:paddingEnd="10dp"
-                            android:text="1x Zoom"
-                            android:textColor="#FFFFFF"
-                            android:textSize="10sp"
-                            android:visibility="gone"
-                            app:backgroundTint="#CC181E2B"
-                            app:cornerRadius="16dp" />
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="Clock &amp; Text"
+                                android:textColor="#FFFFFF"
+                                android:textSize="14sp" />
 
-                        <!-- Floating White OxygenOS Apply Pill -->
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnSetWallpaper"
-                            android:layout_width="124dp"
-                            android:layout_height="40dp"
-                            android:layout_gravity="bottom|center_horizontal"
-                            android:layout_marginBottom="14dp"
-                            android:insetTop="0dp"
-                            android:insetBottom="0dp"
-                            android:text="Apply"
-                            android:textColor="#000000"
-                            android:textSize="14sp"
-                            android:textStyle="bold"
-                            app:backgroundTint="#FFFFFF"
-                            app:cornerRadius="20dp" />
-                    </FrameLayout>
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="&gt;"
+                                android:textColor="#8E8E93"
+                                android:textSize="14sp" />
+                        </LinearLayout>
+                    </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
-                <!-- Bottom split action bar: Pick Photo | Pick Video -->
-                <LinearLayout
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/cardFixMask"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingTop="4dp"
-                    android:paddingBottom="2dp">
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:layout_marginTop="6dp"
+                    app:cardBackgroundColor="#161618"
+                    app:cardCornerRadius="26dp"
+                    app:cardElevation="0dp">
 
-                    <TextView
-                        android:id="@+id/btnHeroPickPhoto"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:gravity="center"
-                        android:padding="8dp"
-                        android:text="Pick Photo"
-                        android:textColor="#FFFFFF"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:gravity="bottom"
+                        android:orientation="vertical"
+                        android:padding="16dp">
 
-                    <View
-                        android:layout_width="1dp"
-                        android:layout_height="18dp"
-                        android:background="#3A3A3C" />
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_gravity="center_horizontal"
+                            android:layout_marginBottom="18dp"
+                            android:text="⊞"
+                            android:textColor="#E07A5F"
+                            android:textSize="36sp" />
 
-                    <TextView
-                        android:id="@+id/btnHeroPickVideo"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:gravity="center"
-                        android:padding="8dp"
-                        android:text="Live Video"
-                        android:textColor="#FFFFFF"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="Magic Mask"
+                                android:textColor="#FFFFFF"
+                                android:textSize="14sp" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="&gt;"
+                                android:textColor="#8E8E93"
+                                android:textSize="14sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
             </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
+        </LinearLayout>
 
-        <!-- Mask Editor Toolbar (appears when Fix Mask is active) -->
+        <!-- Mask Editor Toolbar (visible only when Magic Mask is active) -->
         <LinearLayout
             android:id="@+id/editToolbar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="14dp"
+            android:layout_marginBottom="12dp"
             android:orientation="vertical"
             android:visibility="gone">
 
@@ -364,57 +365,20 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Slide-to-Open Clock Studio Pill -->
-        <com.google.android.material.card.MaterialCardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="14dp"
-            app:cardBackgroundColor="#1C1C1E"
-            app:cardCornerRadius="22dp"
-            app:cardElevation="0dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:paddingStart="16dp"
-                android:paddingTop="10dp"
-                android:paddingEnd="16dp"
-                android:paddingBottom="10dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="4dp"
-                    android:text="Slide right to open Clock &amp; Text Studio →"
-                    android:textColor="#A0ABC0"
-                    android:textSize="11sp" />
-
-                <SeekBar
-                    android:id="@+id/seekOpenClockSlider"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:max="100"
-                    android:progress="0"
-                    android:progressTint="#FFFFFF"
-                    android:thumbTint="#FFFFFF" />
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-        <!-- OxygenOS 2-Column Bento Cards -->
+        <!-- Middle 2-Column Bento Row: Pick Lockscreen & Pick Homescreen -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
+            android:layout_height="112dp"
+            android:layout_marginBottom="12dp"
             android:orientation="horizontal">
 
             <com.google.android.material.card.MaterialCardView
-                android:id="@+id/cardClockStudio"
+                android:id="@+id/cardPickLock"
                 android:layout_width="0dp"
-                android:layout_height="136dp"
+                android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:layout_marginEnd="7dp"
-                app:cardBackgroundColor="#1C1C1E"
+                android:layout_marginEnd="6dp"
+                app:cardBackgroundColor="#161618"
                 app:cardCornerRadius="24dp"
                 app:cardElevation="0dp">
 
@@ -428,36 +392,41 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="12:30"
-                        android:textColor="#FFFFFF"
-                        android:textSize="30sp"
-                        android:textStyle="bold" />
+                        android:layout_gravity="center_horizontal"
+                        android:layout_marginBottom="10dp"
+                        android:text="🔒"
+                        android:textSize="26sp" />
 
-                    <TextView
-                        android:layout_width="wrap_content"
+                    <LinearLayout
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginBottom="8dp"
-                        android:text="FLUX TEXT"
-                        android:textColor="#FF3B5C"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
+                        android:orientation="horizontal">
 
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Clock &amp; Text"
-                        android:textColor="#E2E8F0"
-                        android:textSize="14sp" />
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Lock Photo"
+                            android:textColor="#FFFFFF"
+                            android:textSize="13sp" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="&gt;"
+                            android:textColor="#8E8E93"
+                            android:textSize="13sp" />
+                    </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
             <com.google.android.material.card.MaterialCardView
-                android:id="@+id/cardFixMask"
+                android:id="@+id/cardPickHome"
                 android:layout_width="0dp"
-                android:layout_height="136dp"
+                android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:layout_marginStart="7dp"
-                app:cardBackgroundColor="#1C1C1E"
+                android:layout_marginStart="6dp"
+                app:cardBackgroundColor="#161618"
                 app:cardCornerRadius="24dp"
                 app:cardElevation="0dp">
 
@@ -471,42 +440,156 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="◯"
-                        android:textColor="#A855F7"
-                        android:textSize="32sp"
-                        android:textStyle="bold" />
+                        android:layout_gravity="center_horizontal"
+                        android:layout_marginBottom="10dp"
+                        android:text="🏠"
+                        android:textSize="26sp" />
 
-                    <TextView
-                        android:layout_width="wrap_content"
+                    <LinearLayout
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginBottom="8dp"
-                        android:text="Circle to Snap"
-                        android:textColor="#8E8E93"
-                        android:textSize="11sp" />
+                        android:orientation="horizontal">
 
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Magic Mask"
-                        android:textColor="#E2E8F0"
-                        android:textSize="14sp" />
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Home Photo"
+                            android:textColor="#FFFFFF"
+                            android:textSize="13sp" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="&gt;"
+                            android:textColor="#8E8E93"
+                            android:textSize="13sp" />
+                    </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
         </LinearLayout>
 
-        <!-- Recents & Intensity -->
+        <!-- Bottom 3-Column Mini Bento Row -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="96dp"
+            android:layout_marginBottom="18dp"
+            android:orientation="horizontal">
+
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/tileApply3D"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:layout_marginEnd="6dp"
+                app:cardBackgroundColor="#161618"
+                app:cardCornerRadius="22dp"
+                app:cardElevation="0dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="6dp"
+                        android:text="⚡"
+                        android:textSize="20sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Apply 3D"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/tileLiveVideo"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:layout_marginStart="3dp"
+                android:layout_marginEnd="3dp"
+                app:cardBackgroundColor="#161618"
+                app:cardCornerRadius="22dp"
+                app:cardElevation="0dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="6dp"
+                        android:text="🎬"
+                        android:textSize="20sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Live Video"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/tileDualMode"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                app:cardBackgroundColor="#161618"
+                app:cardCornerRadius="22dp"
+                app:cardElevation="0dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="6dp"
+                        android:text="❖"
+                        android:textColor="#E8A87C"
+                        android:textSize="20sp" />
+
+                    <TextView
+                        android:id="@+id/tvDualModeState"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Dual: OFF"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+        </LinearLayout>
+
+        <!-- OnePlus-Style Scrolling Carousel for Recent Wallpapers -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
+            android:layout_marginBottom="8dp"
             android:gravity="center_vertical"
-            android:layout_marginBottom="8dp">
+            android:orientation="horizontal">
 
             <TextView
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="My Themes"
+                android:text="Recent Wallpapers"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp"
                 android:textStyle="bold" />
@@ -514,7 +597,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Tap to load • Hold to delete"
+                android:text="Tap to set • Hold to delete"
                 android:textColor="#8E8E93"
                 android:textSize="11sp" />
         </LinearLayout>
@@ -524,27 +607,33 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="12dp"
-            android:text="Your saved 3D wallpapers will appear here."
+            android:text="Your saved wallpapers will scroll here."
             android:textColor="#636366"
             android:textSize="12sp" />
 
         <HorizontalScrollView
+            android:id="@+id/recentsScroll"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="14dp"
+            android:layout_marginBottom="16dp"
+            android:clipToPadding="false"
+            android:paddingStart="36dp"
+            android:paddingEnd="36dp"
             android:scrollbars="none">
 
             <LinearLayout
                 android:id="@+id/recentsContainer"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:gravity="center_vertical"
                 android:orientation="horizontal" />
         </HorizontalScrollView>
 
+        <!-- Gyroscope Depth Slider Card -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            app:cardBackgroundColor="#1C1C1E"
+            app:cardBackgroundColor="#161618"
             app:cardCornerRadius="22dp"
             app:cardElevation="0dp">
 
@@ -557,8 +646,8 @@
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:layout_marginBottom="8dp">
+                    android:layout_marginBottom="8dp"
+                    android:orientation="horizontal">
 
                     <TextView
                         android:layout_width="0dp"
@@ -574,7 +663,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="45%"
-                        android:textColor="#FF4D6D"
+                        android:textColor="#E8A87C"
                         android:textSize="14sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -585,7 +674,7 @@
                     android:layout_height="wrap_content"
                     android:max="100"
                     android:progress="45"
-                    android:progressTint="#FFFFFF"
+                    android:progressTint="#E8A87C"
                     android:thumbTint="#FFFFFF" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>

@@ -29,26 +29,30 @@ class SpatialWallpaperService : WallpaperService() {
         private val rotationMatrix = FloatArray(9)
         private val orientation = FloatArray(3)
         private var hasBaseline = false
-        private var basePitch = 0f
-        private var baseRoll = 0f
-        private var smoothX = 0f
-        private var smoothY = 0f
+        private var basePitch = 0f; private var baseRoll = 0f
+        private var smoothX = 0f; private var smoothY = 0f
 
         private val lockReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 when (intent?.action) {
                     Intent.ACTION_TIME_TICK,
                     Intent.ACTION_TIME_CHANGED -> renderer.needsClockRedraw = true
-                    Intent.ACTION_USER_PRESENT -> renderer.targetClockAlpha = 0f
+                    Intent.ACTION_USER_PRESENT -> {
+                        renderer.isLockscreen = false
+                        renderer.targetClockAlpha = 0f
+                    }
                     Intent.ACTION_SCREEN_OFF -> {
+                        renderer.isLockscreen = true
                         val show = renderer.clockConfig.enabled || renderer.clockConfig.customText.isNotBlank()
                         renderer.targetClockAlpha = if (show) 1f else 0f
                         renderer.clockAlpha = renderer.targetClockAlpha
                         renderer.needsClockRedraw = true
                     }
                     Intent.ACTION_SCREEN_ON -> {
+                        val locked = isPreview || keyguardManager.isKeyguardLocked
+                        renderer.isLockscreen = locked
                         val hasOverlay = renderer.clockConfig.enabled || renderer.clockConfig.customText.isNotBlank()
-                        val show = hasOverlay && (isPreview || keyguardManager.isKeyguardLocked)
+                        val show = hasOverlay && locked
                         renderer.targetClockAlpha = if (show) 1f else 0f
                         if (show) renderer.clockAlpha = 1f
                         renderer.needsClockRedraw = true
@@ -93,12 +97,15 @@ class SpatialWallpaperService : WallpaperService() {
                 renderer.intensity = prefs.getFloat("intensity", 0.035f)
                 renderer.zoom = prefs.getFloat("zoom", 1.05f)
                 renderer.useVideoBg = prefs.getBoolean("use_video_bg", false)
+                renderer.useSeparateHome = prefs.getBoolean("use_separate_home", false)
                 renderer.clockConfig = ClockConfig.load(applicationContext)
                 renderer.needsReload = true
                 renderer.needsClockRedraw = true
 
+                val locked = isPreview || keyguardManager.isKeyguardLocked
+                renderer.isLockscreen = locked
                 val hasOverlay = renderer.clockConfig.enabled || renderer.clockConfig.customText.isNotBlank()
-                val showClock = hasOverlay && (isPreview || keyguardManager.isKeyguardLocked)
+                val showClock = hasOverlay && locked
                 renderer.targetClockAlpha = if (showClock) 1f else 0f
                 if (showClock) renderer.clockAlpha = 1f
 
