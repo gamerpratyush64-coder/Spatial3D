@@ -394,7 +394,7 @@ class MaskEditorView @JvmOverloads constructor(
         cropRect: android.graphics.Rect?,
         eraseMode: Boolean
     ) {
-        val mask = editableMask
+        val mask = editMask
         if (mask == null) {
             regionMask.recycle()
             aiCropMask?.recycle()
