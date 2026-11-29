@@ -962,7 +962,7 @@ object ClockStyleRenderer {
             val maxSz = maxOf(10f, w * 0.055f)
             val minSz = minOf(maxSz, maxOf(8f, w * 0.025f))
             val gothamDatePaint = Paint(infoPaint).apply {
-                typeface = if (cfg.fontId != 0) tf else Typeface.create("sans-serif-black", Typeface.BOLD)
+                typeface = if (cfg.fontId != 0) resolveTypeface(cfg) else Typeface.create("sans-serif-black", Typeface.BOLD)
                 textSize = (w * 0.036f * cfg.sizeFactor).coerceIn(minSz, maxSz)
                 letterSpacing = 0.16f
             }
