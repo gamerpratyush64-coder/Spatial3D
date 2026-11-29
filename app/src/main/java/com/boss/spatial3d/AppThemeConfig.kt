@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.SeekBar
 import android.widget.TextView
 import com.google.android.material.button.MaterialButton
@@ -95,6 +96,8 @@ object AppThemeConfig {
                         v.backgroundTintList = ColorStateList.valueOf(pal.container)
                         v.setTextColor(pal.onContainer)
                         v.iconTint = ColorStateList.valueOf(pal.onContainer)
+                    } else if (v.iconTint?.defaultColor == defaultAccent) {
+                        v.iconTint = ColorStateList.valueOf(pal.accent)
                     }
                     val lp = v.layoutParams
                     if (lp != null && lp.height > 0) {
@@ -115,6 +118,12 @@ object AppThemeConfig {
                 is SeekBar -> {
                     v.progressTintList = ColorStateList.valueOf(pal.accent)
                     v.thumbTintList = ColorStateList.valueOf(pal.onContainer)
+                }
+                is ImageView -> {
+                    val tint = v.imageTintList?.defaultColor
+                    if (tint == defaultAccent) {
+                        v.imageTintList = ColorStateList.valueOf(pal.accent)
+                    }
                 }
                 is TextView -> {
                     val baseTxt = (v.getTag(TAG_BASE_TEXT_PX) as? Float) ?: v.textSize.also { v.setTag(TAG_BASE_TEXT_PX, it) }

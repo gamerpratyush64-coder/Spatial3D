@@ -73,7 +73,7 @@
                     android:paddingTop="6dp"
                     android:paddingEnd="12dp"
                     android:paddingBottom="6dp"
-                    android:text="ⓘ v4.4"
+                    android:text="ⓘ v4.5"
                     android:textColor="#E8A87C"
                     android:textSize="12sp"
                     android:textStyle="bold" />
@@ -379,6 +379,13 @@
                     android:orientation="vertical"
                     android:padding="16dp">
 
+                    <ImageView
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:layout_marginBottom="10dp"
+                        android:src="@drawable/ic_oos_magic"
+                        app:tint="#D0BCFF" />
+
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
@@ -415,6 +422,13 @@
                     android:orientation="vertical"
                     android:padding="16dp">
 
+                    <ImageView
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:layout_marginBottom="10dp"
+                        android:src="@drawable/ic_oos_aod"
+                        app:tint="#D0BCFF" />
+
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
@@ -446,7 +460,7 @@
             app:iconGravity="textStart"
             app:iconPadding="8dp"
             app:iconSize="18dp"
-            app:iconTint="#FFFFFF"
+            app:iconTint="#111318"
             android:textColor="#000000"
             android:textSize="15sp"
             android:textStyle="bold"
@@ -677,7 +691,7 @@
             android:layout_marginTop="14dp"
             android:layout_marginBottom="10dp"
             android:gravity="center"
-            android:text="Spatial3D v4.4 • Developed by Pratyush Waghmare (Boss)"
+            android:text="Spatial3D v4.5 • Developed by Pratyush Waghmare (Boss)"
             android:textColor="#6B7280"
             android:textSize="11sp" />
     </LinearLayout>

@@ -271,11 +271,18 @@ class MainActivity : AppCompatActivity() {
 
         val infoText = TextView(this).apply {
             text = """
-                Spatial3D • Version 4.4
+                Spatial3D • Version 4.5
                 Developer: Pratyush Waghmare (Boss)
                 Engine: OpenGL ES 2.0 + ONNX Neural AI (RMBG-1.4 & MI-GAN)
 
-                ━━ v4.4 (Current) ━━
+                ━━ v4.5 (Current) ━━
+                • Half-Height Clock Studio Drawer: tray opens halfway (~50% wallpaper stays visible) with compact drag handle
+                • Added 10 Clock Font Families (Condensed, Clean Sans, Editorial Serif, Tech Mono, Custom .ttf import, Poster Black, Sport Italic, Thin Hairline, Classic Italic, Medium Soft) applied across clock faces
+                • Fixed blank X/Y/Z axis reset buttons with crisp OOS 17 reset icons
+                • Fixed remaining hardcoded lavender theme leaks on Custom Text chips, fonts, color wheel, and selection brackets
+                • Fixed invisible white-on-white icon on Apply 3D Live Wallpaper button and added OOS 17 icons to Transitions & Always-On cards
+
+                ━━ v4.4 ━━
                 • Visual Clock Face Preview Slider: live mini-preview cards with names underneath
                 • Fixed Auto Color selection for clock face (samples actual wallpaper luminance & vibrant accent so clock stays readable on bright & dark wallpapers)
                 • Added 6 trending Clock Faces (24 total): Liquid Glass, OOS Flux, Nothing Dot, Pixel Bold, Chromatic 3D, Retro Flip

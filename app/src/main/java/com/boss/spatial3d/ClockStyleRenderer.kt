@@ -277,6 +277,20 @@ object ClockStyleRenderer {
         "Retro Flip"
     )
 
+
+    val CLOCK_FONT_NAMES = listOf(
+        "Condensed",
+        "Clean Sans",
+        "Editorial Serif",
+        "Tech Mono",
+        "Custom .ttf",
+        "Poster Black",
+        "Sport Italic",
+        "Thin Hairline",
+        "Classic Italic",
+        "Medium Soft"
+    )
+
     val TEXT_FONT_NAMES = listOf(
         "Poster Black",
         "Condensed",
@@ -535,6 +549,11 @@ object ClockStyleRenderer {
             1 -> Typeface.create("sans-serif", Typeface.BOLD)
             2 -> Typeface.create(Typeface.SERIF, Typeface.BOLD)
             3 -> Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            5 -> Typeface.create("sans-serif-black", Typeface.BOLD)
+            6 -> Typeface.create("sans-serif-black", Typeface.BOLD_ITALIC)
+            7 -> Typeface.create("sans-serif-thin", Typeface.NORMAL)
+            8 -> Typeface.create(Typeface.SERIF, Typeface.BOLD_ITALIC)
+            9 -> Typeface.create("sans-serif-medium", Typeface.NORMAL)
             else -> Typeface.create("sans-serif-condensed", Typeface.BOLD)
         }
     }
@@ -938,7 +957,7 @@ object ClockStyleRenderer {
             val maxSz = maxOf(10f, w * 0.055f)
             val minSz = minOf(maxSz, maxOf(8f, w * 0.025f))
             val gothamDatePaint = Paint(infoPaint).apply {
-                typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+                typeface = if (cfg.fontId != 0) tf else Typeface.create("sans-serif-black", Typeface.BOLD)
                 textSize = (w * 0.036f * cfg.sizeFactor).coerceIn(minSz, maxSz)
                 letterSpacing = 0.16f
             }
@@ -1097,7 +1116,7 @@ object ClockStyleRenderer {
     }
 
     private fun drawBlockOutline(canvas: Canvas, w: Int, cx: Float, cy: Float, hh: String, mm: String, info: String, cfg: ClockConfig, tf: Typeface, c1: Int, c2: Int, infoPaint: Paint) {
-        val p1 = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = c1; typeface = Typeface.create("sans-serif-black", Typeface.BOLD); textAlign = Paint.Align.CENTER; style = Paint.Style.STROKE; strokeWidth = w * 0.011f * cfg.sizeFactor; strokeJoin = Paint.Join.MITER; letterSpacing = 0.02f }
+        val p1 = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = c1; typeface = if (cfg.fontId != 0) tf else Typeface.create("sans-serif-black", Typeface.BOLD); textAlign = Paint.Align.CENTER; style = Paint.Style.STROKE; strokeWidth = w * 0.011f * cfg.sizeFactor; strokeJoin = Paint.Join.MITER; letterSpacing = 0.02f }
         val p2 = Paint(p1).apply { color = c2 }
         if (cfg.stacked) {
             p1.textSize = w * 0.40f * cfg.sizeFactor; p2.textSize = p1.textSize; val gap = p1.textSize * 0.54f
@@ -1166,7 +1185,7 @@ object ClockStyleRenderer {
     }
 
     private fun drawStencilTech(canvas: Canvas, w: Int, cx: Float, cy: Float, hh: String, mm: String, info: String, cfg: ClockConfig, c1: Int, c2: Int, infoPaint: Paint) {
-        val p1 = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = c1; typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD); textAlign = Paint.Align.CENTER; letterSpacing = -0.06f; textSize = w * 0.27f * cfg.sizeFactor }
+        val p1 = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = c1; typeface = if (cfg.fontId != 0) resolveTypeface(cfg) else Typeface.create(Typeface.MONOSPACE, Typeface.BOLD); textAlign = Paint.Align.CENTER; letterSpacing = -0.06f; textSize = w * 0.27f * cfg.sizeFactor }
         val p2 = Paint(p1).apply { color = c2 }
         if (cfg.stacked) {
             canvas.save(); canvas.scale(1.08f, 1.0f, cx, cy); canvas.drawText(hh, cx, cy - p1.textSize * 0.12f, p1); canvas.drawText(mm, cx, cy + p1.textSize * 0.92f, p2); canvas.restore()
@@ -1206,7 +1225,7 @@ object ClockStyleRenderer {
     }
 
     private fun drawHairlineTall(canvas: Canvas, w: Int, cx: Float, cy: Float, hh: String, mm: String, info: String, cfg: ClockConfig, c1: Int, c2: Int, infoPaint: Paint) {
-        val p1 = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = c1; typeface = Typeface.create("sans-serif-thin", Typeface.NORMAL); textAlign = Paint.Align.CENTER; textSize = w * 0.36f * cfg.sizeFactor; letterSpacing = -0.04f }
+        val p1 = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = c1; typeface = if (cfg.fontId != 0) resolveTypeface(cfg) else Typeface.create("sans-serif-thin", Typeface.NORMAL); textAlign = Paint.Align.CENTER; textSize = w * 0.36f * cfg.sizeFactor; letterSpacing = -0.04f }
         val fm = p1.fontMetrics; val base = cy - (fm.ascent + fm.descent) * 0.5f
         canvas.save(); canvas.scale(0.68f, 1.80f, cx, cy); canvas.drawText("$hh:$mm", cx, base, p1); canvas.restore()
         drawInfoAt(canvas, cx, cy, p1.textSize * 0.85f, info, cfg.datePos, infoPaint)
@@ -1226,7 +1245,7 @@ object ClockStyleRenderer {
     ) {
         val text = if (cfg.stacked) "$hh\n$mm" else "$hh:$mm"
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = c1; typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+            color = c1; typeface = if (cfg.fontId != 0) tf else Typeface.create("sans-serif-black", Typeface.BOLD)
             textAlign = Paint.Align.CENTER; letterSpacing = -0.04f
             textSize = w * (if (cfg.stacked) 0.36f else 0.33f) * cfg.sizeFactor
         }
@@ -1288,7 +1307,7 @@ object ClockStyleRenderer {
     ) {
         val sz = w * 0.34f * cfg.sizeFactor
         val p1 = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = c1; typeface = Typeface.create("sans-serif-black", Typeface.BOLD_ITALIC)
+            color = c1; typeface = if (cfg.fontId != 0) tf else Typeface.create("sans-serif-black", Typeface.BOLD_ITALIC)
             textAlign = Paint.Align.CENTER; textSize = sz; letterSpacing = -0.04f
         }
         val p2 = Paint(p1).apply { color = c2 }
@@ -1313,7 +1332,7 @@ object ClockStyleRenderer {
     ) {
         val sz = w * 0.31f * cfg.sizeFactor
         val p1 = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = c1; typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            color = c1; typeface = if (cfg.fontId != 0) tf else Typeface.create("sans-serif", Typeface.BOLD)
             textAlign = Paint.Align.CENTER; textSize = sz; letterSpacing = -0.06f
         }
         val dotP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = applyAlpha(Color.parseColor("#FF3B5C"), Color.alpha(c1)) }
@@ -1378,7 +1397,7 @@ object ClockStyleRenderer {
     ) {
         val sz = w * (if (cfg.stacked) 0.39f else 0.37f) * cfg.sizeFactor
         val fillP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+            typeface = if (cfg.fontId != 0) tf else Typeface.create("sans-serif-black", Typeface.BOLD)
             textAlign = Paint.Align.CENTER; textSize = sz; letterSpacing = -0.05f
             shader = LinearGradient(
                 cx, cy - sz * 0.85f, cx, cy + sz * 0.85f,
@@ -1416,7 +1435,7 @@ object ClockStyleRenderer {
     ) {
         val sz = w * (if (cfg.stacked) 0.40f else 0.38f) * cfg.sizeFactor
         val pMain = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = c1; typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            color = c1; typeface = if (cfg.fontId != 0) tf else Typeface.create("sans-serif-condensed", Typeface.BOLD)
             textAlign = Paint.Align.LEFT; textSize = sz; letterSpacing = -0.04f
         }
         val pRed = Paint(pMain).apply {
@@ -1484,7 +1503,7 @@ object ClockStyleRenderer {
     ) {
         val sz = w * 0.36f * cfg.sizeFactor
         val p1 = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = c1; typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+            color = c1; typeface = if (cfg.fontId != 0) resolveTypeface(cfg) else Typeface.create("sans-serif-black", Typeface.BOLD)
             textAlign = Paint.Align.CENTER; textSize = sz; letterSpacing = -0.02f
         }
         val p2 = Paint(p1).apply { color = c2 }
@@ -1510,7 +1529,7 @@ object ClockStyleRenderer {
     ) {
         val sz = w * (if (cfg.stacked) 0.38f else 0.36f) * cfg.sizeFactor
         val pBase = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = c1; typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+            color = c1; typeface = if (cfg.fontId != 0) tf else Typeface.create("sans-serif-black", Typeface.BOLD)
             textAlign = Paint.Align.CENTER; textSize = sz; letterSpacing = -0.04f
         }
         val off = w * 0.015f * cfg.sizeFactor
@@ -1541,7 +1560,7 @@ object ClockStyleRenderer {
         val bgTop = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb((215 * alphaScale).toInt().coerceIn(20, 235), 26, 28, 34) }
         val hinge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb((235 * alphaScale).toInt().coerceIn(25, 255), 8, 9, 12); strokeWidth = maxOf(3f, w * 0.006f) }
         val textP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = c1; typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            color = c1; typeface = if (cfg.fontId != 0) tf else Typeface.create("sans-serif-condensed", Typeface.BOLD)
             textAlign = Paint.Align.CENTER; textSize = sz * 1.05f
         }
         val fm = textP.fontMetrics; val shift = -(fm.ascent + fm.descent) * 0.5f

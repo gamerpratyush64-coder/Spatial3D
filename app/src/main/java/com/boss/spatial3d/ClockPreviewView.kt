@@ -212,6 +212,10 @@ class ClockPreviewView @JvmOverloads constructor(
             canvas.restore()
         }
 
+        val pal = AppThemeConfig.getPalette(context)
+        framePaint.color = pal.accent
+        snapGuidePaint.color = Color.argb(165, Color.red(pal.accent), Color.green(pal.accent), Color.blue(pal.accent))
+
         // Draw Pixel-style corner brackets around selected/adjusting element
         if (activeTarget == ActiveTarget.TEXT) {
             val sel = textItems.firstOrNull { it.id == selectedTextId }

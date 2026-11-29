@@ -75,10 +75,7 @@ class ClockStudioActivity : AppCompatActivity() {
     private lateinit var btnDateTop: MaterialButton
     private lateinit var btnDateBottom: MaterialButton
     private lateinit var btnDateOff: MaterialButton
-    private lateinit var btnFontCond: MaterialButton
-    private lateinit var btnFontSans: MaterialButton
-    private lateinit var btnFontSerif: MaterialButton
-    private lateinit var btnFontMono: MaterialButton
+    private lateinit var clockFontContainer: LinearLayout
     private lateinit var switchEnable: SwitchMaterial
     private lateinit var switchDualTone: SwitchMaterial
     private lateinit var seekClockAlpha: SeekBar
@@ -134,6 +131,7 @@ class ClockStudioActivity : AppCompatActivity() {
                 config = config.copy(customFontPath = path, fontId = 4)
                 updateSelectedText { it.copy(fontId = 8) }
                 buildTextFontChips()
+                buildClockFontChips()
                 updateToggleButtons()
                 updatePreview()
                 Toast.makeText(this, "Custom font loaded!", Toast.LENGTH_SHORT).show()
@@ -200,10 +198,7 @@ class ClockStudioActivity : AppCompatActivity() {
         btnDateTop = findViewById(R.id.btnDateTop)
         btnDateBottom = findViewById(R.id.btnDateBottom)
         btnDateOff = findViewById(R.id.btnDateOff)
-        btnFontCond = findViewById(R.id.btnFontCond)
-        btnFontSans = findViewById(R.id.btnFontSans)
-        btnFontSerif = findViewById(R.id.btnFontSerif)
-        btnFontMono = findViewById(R.id.btnFontMono)
+        clockFontContainer = findViewById(R.id.clockFontContainer)
         switchEnable = findViewById(R.id.switchStudioEnable)
         switchDualTone = findViewById(R.id.switchStudioDualTone)
         seekClockAlpha = findViewById(R.id.seekClockAlpha)
@@ -371,10 +366,7 @@ class ClockStudioActivity : AppCompatActivity() {
         btnDateTop.setOnClickListener { config = config.copy(datePos = 0); updateToggleButtons(); updatePreview() }
         btnDateBottom.setOnClickListener { config = config.copy(datePos = 1); updateToggleButtons(); updatePreview() }
         btnDateOff.setOnClickListener { config = config.copy(datePos = 2); updateToggleButtons(); updatePreview() }
-        btnFontCond.setOnClickListener { config = config.copy(fontId = 0); updateToggleButtons(); updatePreview() }
-        btnFontSans.setOnClickListener { config = config.copy(fontId = 1); updateToggleButtons(); updatePreview() }
-        btnFontSerif.setOnClickListener { config = config.copy(fontId = 2); updateToggleButtons(); updatePreview() }
-        btnFontMono.setOnClickListener { config = config.copy(fontId = 3); updateToggleButtons(); updatePreview() }
+
         switchEnable.setOnCheckedChangeListener { _, checked -> config = config.copy(enabled = checked); updatePreview() }
         switchDualTone.setOnCheckedChangeListener { _, checked -> config = config.copy(dualTone = checked); updatePreview() }
 
@@ -713,10 +705,18 @@ class ClockStudioActivity : AppCompatActivity() {
 
     private fun setDrawerOpen(open: Boolean) {
         isDrawerOpen = open
+        if (open) {
+            // Open halfway so ~50% of the wallpaper preview remains clearly visible!
+            val halfTrayH = (resources.displayMetrics.heightPixels * 0.28f).toInt().coerceIn(dp(175), dp(245))
+            val lp = optionsScroll.layoutParams
+            if (lp.height != halfTrayH) {
+                lp.height = halfTrayH
+                optionsScroll.layoutParams = lp
+            }
+        }
         optionsScroll.visibility = if (open) View.VISIBLE else View.GONE
         studioTabRow.visibility = if (open && targetMode != "home") View.VISIBLE else View.GONE
-        seekOptionsSlider.progress = if (open) 100 else 0
-        tvDrawerToggleHint.text = if (open) "▼ Slide down or tap wallpaper to hide" else "▲ Tap clock/text or slide to style"
+        tvDrawerToggleHint.text = if (open) "▼ Swipe down or tap wallpaper to hide" else "▲ Tap or swipe up to style"
     }
 
     private fun updatePreview() {
@@ -814,8 +814,9 @@ class ClockStudioActivity : AppCompatActivity() {
                 text = "#${idx + 1} $preview"
                 textSize = 12.5f
                 cornerRadius = dp(13)
-                backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (selected) "#D0BCFF" else "#2B2930"))
-                setTextColor(Color.parseColor(if (selected) "#381E72" else "#E6E1E5"))
+                val pal = AppThemeConfig.getPalette(this@ClockStudioActivity)
+                backgroundTintList = ColorStateList.valueOf(if (selected) pal.accent else Color.parseColor("#2B2930"))
+                setTextColor(if (selected) pal.onAccent else Color.parseColor("#E6E1E5"))
                 setOnClickListener {
                     selectedTextId = item.id
                     syncTextControls()
@@ -830,6 +831,39 @@ class ClockStudioActivity : AppCompatActivity() {
         }
     }
 
+    private fun buildClockFontChips() {
+        clockFontContainer.removeAllViews()
+        val pal = AppThemeConfig.getPalette(this)
+        ClockStyleRenderer.CLOCK_FONT_NAMES.forEachIndexed { idx, name ->
+            val selected = config.fontId == idx
+            val label = if (idx == 4 && !config.customFontPath.isNullOrEmpty()) "★ Custom .ttf ✓" else name
+            clockFontContainer.addView(MaterialButton(this).apply {
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(42)).apply { marginEnd = dp(8) }
+                text = label
+                textSize = 12f
+                cornerRadius = dp(13)
+                insetTop = 0; insetBottom = 0
+                backgroundTintList = ColorStateList.valueOf(if (selected) pal.accent else Color.parseColor("#2B2930"))
+                setTextColor(if (selected) pal.onAccent else Color.parseColor("#E6E1E5"))
+                setOnClickListener {
+                    if (idx == 4 && config.customFontPath.isNullOrEmpty()) {
+                        pickFontFile.launch(arrayOf("font/ttf", "font/otf", "application/octet-stream", "*/*"))
+                    } else {
+                        config = config.copy(fontId = idx)
+                        buildClockFontChips()
+                        updatePreview()
+                    }
+                }
+                if (idx == 4) {
+                    setOnLongClickListener {
+                        pickFontFile.launch(arrayOf("font/ttf", "font/otf", "application/octet-stream", "*/*"))
+                        true
+                    }
+                }
+            })
+        }
+    }
+
     private fun buildTextFontChips() {
         textFontContainer.removeAllViews()
         val activeFont = textItems.firstOrNull { it.id == selectedTextId }?.fontId ?: 0
@@ -838,8 +872,9 @@ class ClockStudioActivity : AppCompatActivity() {
             textFontContainer.addView(MaterialButton(this).apply {
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(44)).apply { marginEnd = dp(6) }
                 text = name; textSize = 12.5f; cornerRadius = dp(13)
-                backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (selected) "#D0BCFF" else "#2B2930"))
-                setTextColor(Color.parseColor(if (selected) "#381E72" else "#E6E1E5"))
+                val pal = AppThemeConfig.getPalette(this@ClockStudioActivity)
+                backgroundTintList = ColorStateList.valueOf(if (selected) pal.accent else Color.parseColor("#2B2930"))
+                setTextColor(if (selected) pal.onAccent else Color.parseColor("#E6E1E5"))
                 setOnClickListener {
                     updateSelectedText { it.copy(fontId = idx) }
                     buildTextFontChips()
@@ -853,21 +888,22 @@ class ClockStudioActivity : AppCompatActivity() {
         textColorContainer.removeAllViews()
         val selColor = textItems.firstOrNull { it.id == selectedTextId }?.colorInt ?: Color.WHITE
 
+        val pal = AppThemeConfig.getPalette(this)
         textColorContainer.addView(MaterialCardView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(64), dp(36)).apply { marginEnd = dp(10) }
-            radius = dp(12).toFloat(); setCardBackgroundColor(Color.parseColor("#381E72"))
-            strokeWidth = dp(1); strokeColor = Color.parseColor("#D0BCFF")
-            addView(TextView(context).apply { text = "Wheel"; textSize = 12.5f; setTextColor(Color.parseColor("#EADDFF")); gravity = Gravity.CENTER })
+            layoutParams = LinearLayout.LayoutParams(dp(64), dp(38)).apply { marginEnd = dp(10) }
+            radius = dp(12).toFloat(); setCardBackgroundColor(pal.container)
+            strokeWidth = dp(1); strokeColor = pal.accent
+            addView(TextView(context).apply { text = "Wheel"; textSize = 11.5f; setTextColor(pal.onContainer); gravity = Gravity.CENTER })
             setOnClickListener { showColorWheelDialog(forText = true) }
         })
 
         ClockStyleRenderer.PRESET_COLORS.forEach { colorVal ->
             val selected = selColor == colorVal
             textColorContainer.addView(MaterialCardView(this).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(10) }
+                layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(10) }
                 radius = dp(12).toFloat(); setCardBackgroundColor(colorVal)
                 strokeWidth = dp(if (selected) 3 else 1)
-                strokeColor = Color.parseColor(if (selected) "#D0BCFF" else "#49454F")
+                strokeColor = if (selected) pal.accent else Color.parseColor("#49454F")
                 setOnClickListener {
                     updateSelectedText { it.copy(colorInt = colorVal) }
                     buildTextColorSwatches()
@@ -946,6 +982,7 @@ class ClockStudioActivity : AppCompatActivity() {
         syncTextControls()
         buildStyleChips()
         buildColorSwatches()
+        syncTextControls()
         updateToggleButtons()
     }
 
@@ -1122,10 +1159,7 @@ class ClockStudioActivity : AppCompatActivity() {
         stylePill(btnDateTop, config.datePos == 0)
         stylePill(btnDateBottom, config.datePos == 1)
         stylePill(btnDateOff, config.datePos == 2)
-        stylePill(btnFontCond, config.fontId == 0)
-        stylePill(btnFontSans, config.fontId == 1)
-        stylePill(btnFontSerif, config.fontId == 2)
-        stylePill(btnFontMono, config.fontId == 3)
+        buildClockFontChips()
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
