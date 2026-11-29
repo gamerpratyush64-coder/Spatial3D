@@ -247,9 +247,10 @@ class ClockStudioActivity : AppCompatActivity() {
         clockPreviewView.onTextTransformChanged = { id, x, y, size ->
             val idx = textItems.indexOfFirst { it.id == id }
             if (idx >= 0) {
+                val changedSelection = selectedTextId != id
                 textItems[idx] = textItems[idx].copy(xPos = x, yPos = y, sizeFactor = size)
                 selectedTextId = id
-                syncTextControls()
+                if (changedSelection) syncTextControls() else syncTextSlidersOnly(textItems[idx])
             }
         }
 
@@ -498,6 +499,17 @@ class ClockStudioActivity : AppCompatActivity() {
         suppressSeekCallbacks = false
     }
 
+    private fun syncTextSlidersOnly(sel: CustomTextItem?) {
+        suppressSeekCallbacks = true
+        val alpha = sel?.alphaPct ?: 90
+        seekTextAlpha.progress = (alpha - 15).coerceIn(0, 85)
+        tvTextAlphaVal.text = "$alpha%"
+        val sz = sel?.sizeFactor ?: 1.0f
+        seekTextSize.progress = ((sz - 0.40f) / 1.60f * 100f).toInt().coerceIn(0, 100)
+        tvTextSizeVal.text = "${(sz * 100).toInt()}%"
+        suppressSeekCallbacks = false
+    }
+
     private fun syncTextControls() {
         val sel = textItems.firstOrNull { it.id == selectedTextId }
         btnDeleteTextPill.isEnabled = sel != null
@@ -531,7 +543,7 @@ class ClockStudioActivity : AppCompatActivity() {
         if (textItems.isEmpty()) {
             textItemsChipsContainer.addView(TextView(this).apply {
                 text = "Tap '+ Text' above to add custom text (double-tap text on screen to edit)"
-                textSize = 11f
+                textSize = 12.5f
                 setTextColor(Color.parseColor("#938F99"))
             })
             return
@@ -540,10 +552,10 @@ class ClockStudioActivity : AppCompatActivity() {
             val selected = item.id == selectedTextId
             val preview = item.text.replace("\n", " ").take(14)
             textItemsChipsContainer.addView(MaterialButton(this).apply {
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(36)).apply { marginEnd = dp(8) }
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(44)).apply { marginEnd = dp(8) }
                 text = "#${idx + 1} $preview"
-                textSize = 11f
-                cornerRadius = dp(18)
+                textSize = 12.5f
+                cornerRadius = dp(22)
                 backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (selected) "#D0BCFF" else "#2B2930"))
                 setTextColor(Color.parseColor(if (selected) "#381E72" else "#E6E1E5"))
                 setOnClickListener {
@@ -566,8 +578,8 @@ class ClockStudioActivity : AppCompatActivity() {
         ClockStyleRenderer.TEXT_FONT_NAMES.forEachIndexed { idx, name ->
             val selected = activeFont == idx
             textFontContainer.addView(MaterialButton(this).apply {
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(36)).apply { marginEnd = dp(6) }
-                text = name; textSize = 11f; cornerRadius = dp(18)
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(44)).apply { marginEnd = dp(6) }
+                text = name; textSize = 12.5f; cornerRadius = dp(22)
                 backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (selected) "#D0BCFF" else "#2B2930"))
                 setTextColor(Color.parseColor(if (selected) "#381E72" else "#E6E1E5"))
                 setOnClickListener {
@@ -587,7 +599,7 @@ class ClockStudioActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(dp(64), dp(36)).apply { marginEnd = dp(10) }
             radius = dp(18).toFloat(); setCardBackgroundColor(Color.parseColor("#381E72"))
             strokeWidth = dp(1); strokeColor = Color.parseColor("#D0BCFF")
-            addView(TextView(context).apply { text = "Wheel"; textSize = 11f; setTextColor(Color.parseColor("#EADDFF")); gravity = Gravity.CENTER })
+            addView(TextView(context).apply { text = "Wheel"; textSize = 12.5f; setTextColor(Color.parseColor("#EADDFF")); gravity = Gravity.CENTER })
             setOnClickListener { showColorWheelDialog(forText = true) }
         })
 
@@ -623,7 +635,7 @@ class ClockStudioActivity : AppCompatActivity() {
             setInitialColor(initColor)
         }
         val brightLabel = TextView(this).apply {
-            text = "Brightness"; textSize = 12f; setTextColor(Color.parseColor("#CAC4D0")); setPadding(0, dp(12), 0, dp(4))
+            text = "Brightness"; textSize = 13f; setTextColor(Color.parseColor("#CAC4D0")); setPadding(0, dp(12), 0, dp(4))
         }
         val brightSeek = SeekBar(this).apply {
             max = 100; val hsv = FloatArray(3); Color.colorToHSV(initColor, hsv)
@@ -684,8 +696,8 @@ class ClockStudioActivity : AppCompatActivity() {
         for (spec in ClockStyleRenderer.listCustomClocks(this)) {
             val selected = config.customClockId == spec.id
             styleContainer.addView(MaterialButton(this).apply {
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(38)).apply { marginEnd = dp(8) }
-                text = "★ ${spec.name}"; textSize = 12f; cornerRadius = dp(19)
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(44)).apply { marginEnd = dp(8) }
+                text = "★ ${spec.name}"; textSize = 13f; cornerRadius = dp(22)
                 backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (selected) "#D0BCFF" else "#2B2930"))
                 setTextColor(Color.parseColor(if (selected) "#381E72" else "#E6E1E5"))
                 setOnClickListener { config = config.copy(customClockId = spec.id); buildStyleChips(); updatePreview() }
@@ -700,8 +712,8 @@ class ClockStudioActivity : AppCompatActivity() {
         ClockStyleRenderer.STYLE_NAMES.forEachIndexed { idx, name ->
             val selected = config.customClockId == null && config.style == idx
             styleContainer.addView(MaterialButton(this).apply {
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(38)).apply { marginEnd = dp(8) }
-                text = name; textSize = 12f; cornerRadius = dp(19)
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(44)).apply { marginEnd = dp(8) }
+                text = name; textSize = 13f; cornerRadius = dp(22)
                 backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (selected) "#D0BCFF" else "#2B2930"))
                 setTextColor(Color.parseColor(if (selected) "#381E72" else "#E6E1E5"))
                 setOnClickListener { config = config.copy(style = idx, customClockId = null); buildStyleChips(); updatePreview() }
@@ -715,7 +727,7 @@ class ClockStudioActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(dp(64), dp(36)).apply { marginEnd = dp(10) }
             radius = dp(18).toFloat(); setCardBackgroundColor(Color.parseColor("#381E72"))
             strokeWidth = dp(1); strokeColor = Color.parseColor("#D0BCFF")
-            addView(TextView(context).apply { text = "Wheel"; textSize = 11f; setTextColor(Color.parseColor("#EADDFF")); gravity = Gravity.CENTER })
+            addView(TextView(context).apply { text = "Wheel"; textSize = 12.5f; setTextColor(Color.parseColor("#EADDFF")); gravity = Gravity.CENTER })
             setOnClickListener { showColorWheelDialog(forText = false) }
         })
 
@@ -724,7 +736,7 @@ class ClockStudioActivity : AppCompatActivity() {
             radius = dp(18).toFloat(); setCardBackgroundColor(Color.parseColor("#2B2930"))
             strokeWidth = dp(if (config.autoColor) 3 else 1)
             strokeColor = Color.parseColor(if (config.autoColor) "#D0BCFF" else "#49454F")
-            addView(TextView(context).apply { text = "Auto"; textSize = 11f; setTextColor(Color.WHITE); gravity = Gravity.CENTER })
+            addView(TextView(context).apply { text = "Auto"; textSize = 12.5f; setTextColor(Color.WHITE); gravity = Gravity.CENTER })
             setOnClickListener { config = config.copy(autoColor = true); buildColorSwatches(); updatePreview() }
         })
 

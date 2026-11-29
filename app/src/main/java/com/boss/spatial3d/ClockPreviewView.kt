@@ -165,11 +165,11 @@ class ClockPreviewView @JvmOverloads constructor(
     }
 
     private fun getTextRect(item: CustomTextItem): RectF {
-        val cx = phoneRect.left + phoneRect.width() * item.xPos
-        val cy = phoneRect.top + phoneRect.height() * item.yPos
-        val boxW = phoneRect.width() * (0.68f * item.sizeFactor).coerceIn(0.34f, 0.94f)
-        val boxH = phoneRect.height() * (0.16f * item.sizeFactor).coerceIn(0.11f, 0.44f)
-        return RectF(cx - boxW * 0.5f, cy - boxH * 0.5f, cx + boxW * 0.5f, cy + boxH * 0.5f)
+        val pw = phoneRect.width().toInt().coerceAtLeast(1)
+        val ph = phoneRect.height().toInt().coerceAtLeast(1)
+        val local = ClockStyleRenderer.measureCustomTextBounds(pw, ph, item, config.customFontPath)
+        local.offset(phoneRect.left, phoneRect.top)
+        return local
     }
 
     private fun findHitTextItem(x: Float, y: Float): CustomTextItem? {

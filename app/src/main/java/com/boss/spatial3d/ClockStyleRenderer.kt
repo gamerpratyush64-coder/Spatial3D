@@ -482,6 +482,59 @@ object ClockStyleRenderer {
         }
     }
 
+
+    fun measureCustomTextBounds(
+        w: Int, h: Int,
+        item: CustomTextItem, customFontPath: String?
+    ): android.graphics.RectF {
+        val text = item.text.trim().uppercase(Locale.getDefault())
+        val cx = w * item.xPos.coerceIn(0.10f, 0.90f)
+        val cy = h * item.yPos.coerceIn(0.10f, 0.90f)
+        if (text.isEmpty() || w <= 0 || h <= 0) {
+            return android.graphics.RectF(cx - 40f, cy - 24f, cx + 40f, cy + 24f)
+        }
+
+        var sx = 0.92f
+        var sy = 1.22f
+        val tf = when (item.fontId) {
+            1 -> { sx = 0.78f; sy = 1.40f; Typeface.create("sans-serif-condensed", Typeface.BOLD) }
+            2 -> { sx = 0.85f; sy = 1.35f; Typeface.create("sans-serif-thin", Typeface.NORMAL) }
+            3 -> { sx = 0.96f; sy = 1.12f; Typeface.create(Typeface.SERIF, Typeface.BOLD) }
+            4 -> { sx = 0.95f; sy = 1.10f; Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) }
+            5 -> { sx = 0.95f; sy = 1.18f; Typeface.create("sans-serif-black", Typeface.BOLD_ITALIC) }
+            6 -> { sx = 1.18f; sy = 1.02f; Typeface.create("sans-serif-black", Typeface.BOLD) }
+            7 -> { sx = 0.94f; sy = 1.22f; Typeface.create("sans-serif-black", Typeface.BOLD) }
+            8 -> loadImportedTypeface(customFontPath) ?: Typeface.create("sans-serif-black", Typeface.BOLD)
+            else -> Typeface.create("sans-serif-black", Typeface.BOLD)
+        }
+
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = tf
+            textSize = w * 0.21f * item.sizeFactor.coerceIn(0.40f, 2.0f)
+            letterSpacing = 0.04f
+        }
+
+        val lines = text.split("\n").take(3)
+        var maxLineW = 0f
+        for (line in lines) {
+            val lw = p.measureText(line)
+            if (lw > maxLineW) maxLineW = lw
+        }
+        val fm = p.fontMetrics
+        val singleLineH = (fm.descent - fm.ascent) * 0.84f
+        val lineStep = p.textSize * 0.96f
+        val totalTextH = singleLineH + (lines.size - 1) * lineStep
+
+        val boxW = maxOf(w * 0.22f, maxLineW * sx + w * 0.09f)
+        val boxH = maxOf(h * 0.075f, totalTextH * sy + h * 0.04f)
+        return android.graphics.RectF(
+            cx - boxW * 0.5f,
+            cy - boxH * 0.5f,
+            cx + boxW * 0.5f,
+            cy + boxH * 0.5f
+        )
+    }
+
     private fun drawCustomTextItem(
         canvas: Canvas, w: Int, h: Int,
         item: CustomTextItem, customFontPath: String?

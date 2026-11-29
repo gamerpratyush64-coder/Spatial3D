@@ -20,7 +20,7 @@
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnStudioBack"
             android:layout_width="wrap_content"
-            android:layout_height="36dp"
+            android:layout_height="46dp"
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:minWidth="0dp"
@@ -30,7 +30,7 @@
             android:textColor="#E6E1E5"
             android:textSize="15sp"
             app:backgroundTint="#1E1F25"
-            app:cornerRadius="18dp" />
+            app:cornerRadius="23dp" />
 
         <TextView
             android:id="@+id/tvStudioTitle"
@@ -46,7 +46,7 @@
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnTopAddText"
             android:layout_width="wrap_content"
-            android:layout_height="36dp"
+            android:layout_height="46dp"
             android:layout_marginEnd="6dp"
             android:insetTop="0dp"
             android:insetBottom="0dp"
@@ -58,12 +58,12 @@
             android:textSize="12sp"
             android:textStyle="bold"
             app:backgroundTint="#D0BCFF"
-            app:cornerRadius="18dp" />
+            app:cornerRadius="23dp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnStudioReset"
             android:layout_width="wrap_content"
-            android:layout_height="36dp"
+            android:layout_height="46dp"
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:minWidth="0dp"
@@ -73,7 +73,7 @@
             android:textColor="#CAC4D0"
             android:textSize="12sp"
             app:backgroundTint="#1E1F25"
-            app:cornerRadius="18dp" />
+            app:cornerRadius="23dp" />
     </LinearLayout>
 
     <!-- Full-Height Pixel Rounded Preview -->
@@ -111,7 +111,7 @@
                 android:paddingBottom="5dp"
                 android:text="Double-tap or hold text to type • 2-finger pinch"
                 android:textColor="#E6E1E5"
-                android:textSize="10sp" />
+                android:textSize="12sp" />
         </FrameLayout>
     </com.google.android.material.card.MaterialCardView>
 
@@ -148,7 +148,7 @@
                 android:layout_marginBottom="4dp"
                 android:text="▲ Tap clock/text or slide to style"
                 android:textColor="#CAC4D0"
-                android:textSize="11sp" />
+                android:textSize="13sp" />
 
             <SeekBar
                 android:id="@+id/seekOptionsSlider"
@@ -163,7 +163,7 @@
         <ScrollView
             android:id="@+id/optionsScroll"
             android:layout_width="match_parent"
-            android:layout_height="305dp"
+            android:layout_height="330dp"
             android:visibility="gone">
 
             <LinearLayout
@@ -184,7 +184,7 @@
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnTabClock"
                         android:layout_width="0dp"
-                        android:layout_height="38dp"
+                        android:layout_height="46dp"
                         android:layout_weight="1"
                         android:layout_marginEnd="6dp"
                         android:insetTop="0dp"
@@ -192,19 +192,19 @@
                         android:text="Clock Style"
                         android:textSize="12sp"
                         android:textStyle="bold"
-                        app:cornerRadius="19dp" />
+                        app:cornerRadius="23dp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnTabText"
                         android:layout_width="0dp"
-                        android:layout_height="38dp"
+                        android:layout_height="46dp"
                         android:layout_weight="1"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
                         android:text="Custom Texts"
                         android:textSize="12sp"
                         android:textStyle="bold"
-                        app:cornerRadius="19dp" />
+                        app:cornerRadius="23dp" />
                 </LinearLayout>
 
                 <!-- TEXT OPTIONS GROUP (Multiple Texts, Opacity, Depth, Fonts, Color — NO EditText here!) -->
@@ -224,30 +224,30 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnAddTextPill"
                             android:layout_width="0dp"
-                            android:layout_height="36dp"
+                            android:layout_height="46dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="6dp"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
                             android:text="+ Add New Text"
                             android:textColor="#381E72"
-                            android:textSize="11sp"
+                            android:textSize="13sp"
                             android:textStyle="bold"
                             app:backgroundTint="#D0BCFF"
-                            app:cornerRadius="18dp" />
+                            app:cornerRadius="23dp" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnDeleteTextPill"
                             android:layout_width="0dp"
-                            android:layout_height="36dp"
+                            android:layout_height="46dp"
                             android:layout_weight="1"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
                             android:text="Delete Selected"
                             android:textColor="#F2B8B5"
-                            android:textSize="11sp"
+                            android:textSize="13sp"
                             app:backgroundTint="#3B2527"
-                            app:cornerRadius="18dp" />
+                            app:cornerRadius="23dp" />
                     </LinearLayout>
 
                     <HorizontalScrollView
@@ -281,25 +281,25 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnTextDepthBehind"
                             android:layout_width="0dp"
-                            android:layout_height="36dp"
+                            android:layout_height="46dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="6dp"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
                             android:text="Behind Subject"
-                            android:textSize="11sp"
-                            app:cornerRadius="18dp" />
+                            android:textSize="13sp"
+                            app:cornerRadius="23dp" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnTextDepthFront"
                             android:layout_width="0dp"
-                            android:layout_height="36dp"
+                            android:layout_height="46dp"
                             android:layout_weight="1"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
                             android:text="In Front"
-                            android:textSize="11sp"
-                            app:cornerRadius="18dp" />
+                            android:textSize="13sp"
+                            app:cornerRadius="23dp" />
                     </LinearLayout>
 
                     <LinearLayout
@@ -313,7 +313,7 @@
                             android:layout_weight="1"
                             android:text="Text Opacity"
                             android:textColor="#CAC4D0"
-                            android:textSize="11sp" />
+                            android:textSize="13sp" />
 
                         <TextView
                             android:id="@+id/tvCustomTextAlphaVal"
@@ -321,7 +321,7 @@
                             android:layout_height="wrap_content"
                             android:text="90%"
                             android:textColor="#D0BCFF"
-                            android:textSize="11sp" />
+                            android:textSize="13sp" />
                     </LinearLayout>
 
                     <SeekBar
@@ -344,7 +344,7 @@
                             android:layout_weight="1"
                             android:text="Text Size"
                             android:textColor="#CAC4D0"
-                            android:textSize="11sp" />
+                            android:textSize="13sp" />
 
                         <TextView
                             android:id="@+id/tvCustomTextSizeVal"
@@ -352,7 +352,7 @@
                             android:layout_height="wrap_content"
                             android:text="100%"
                             android:textColor="#D0BCFF"
-                            android:textSize="11sp" />
+                            android:textSize="13sp" />
                     </LinearLayout>
 
                     <SeekBar
@@ -425,29 +425,29 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnImportClock"
                             android:layout_width="0dp"
-                            android:layout_height="36dp"
+                            android:layout_height="46dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="6dp"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
                             android:text="+ Import Clock"
                             android:textColor="#EADDFF"
-                            android:textSize="11sp"
+                            android:textSize="13sp"
                             app:backgroundTint="#2B2930"
-                            app:cornerRadius="18dp" />
+                            app:cornerRadius="23dp" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnImportFont"
                             android:layout_width="0dp"
-                            android:layout_height="36dp"
+                            android:layout_height="46dp"
                             android:layout_weight="1"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
                             android:text="+ Import .ttf"
                             android:textColor="#EADDFF"
-                            android:textSize="11sp"
+                            android:textSize="13sp"
                             app:backgroundTint="#2B2930"
-                            app:cornerRadius="18dp" />
+                            app:cornerRadius="23dp" />
                     </LinearLayout>
 
                     <TextView
@@ -483,7 +483,7 @@
                             android:layout_weight="1"
                             android:text="Clock Opacity"
                             android:textColor="#CAC4D0"
-                            android:textSize="11sp" />
+                            android:textSize="13sp" />
 
                         <TextView
                             android:id="@+id/tvClockAlphaVal"
@@ -491,7 +491,7 @@
                             android:layout_height="wrap_content"
                             android:text="100%"
                             android:textColor="#D0BCFF"
-                            android:textSize="11sp" />
+                            android:textSize="13sp" />
                     </LinearLayout>
 
                     <SeekBar
@@ -544,25 +544,25 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnDepthBehind"
                             android:layout_width="0dp"
-                            android:layout_height="36dp"
+                            android:layout_height="46dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="6dp"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
                             android:text="Behind Subject"
-                            android:textSize="11sp"
-                            app:cornerRadius="18dp" />
+                            android:textSize="13sp"
+                            app:cornerRadius="23dp" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnDepthFront"
                             android:layout_width="0dp"
-                            android:layout_height="36dp"
+                            android:layout_height="46dp"
                             android:layout_weight="1"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
                             android:text="In Front"
-                            android:textSize="11sp"
-                            app:cornerRadius="18dp" />
+                            android:textSize="13sp"
+                            app:cornerRadius="23dp" />
                     </LinearLayout>
 
                     <TextView
@@ -583,26 +583,36 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnFaceWide"
                             android:layout_width="0dp"
-                            android:layout_height="36dp"
+                            android:layout_height="46dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="6dp"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
                             android:text="Wide"
-                            android:textSize="11sp"
-                            app:cornerRadius="18dp" />
+                            android:textSize="13sp"
+                            app:cornerRadius="23dp" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnFaceStacked"
                             android:layout_width="0dp"
-                            android:layout_height="36dp"
+                            android:layout_height="46dp"
                             android:layout_weight="1"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
                             android:text="Stacked"
-                            android:textSize="11sp"
-                            app:cornerRadius="18dp" />
+                            android:textSize="13sp"
+                            app:cornerRadius="23dp" />
                     </LinearLayout>
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:layout_marginBottom="6dp"
+                        android:text="Alignment"
+                        android:textColor="#E6E1E5"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -613,38 +623,48 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnAlignLeft"
                             android:layout_width="0dp"
-                            android:layout_height="34dp"
+                            android:layout_height="44dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="6dp"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
                             android:text="Left"
-                            android:textSize="11sp"
-                            app:cornerRadius="17dp" />
+                            android:textSize="13sp"
+                            app:cornerRadius="22dp" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnAlignCenter"
                             android:layout_width="0dp"
-                            android:layout_height="34dp"
+                            android:layout_height="44dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="6dp"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
                             android:text="Center"
-                            android:textSize="11sp"
-                            app:cornerRadius="17dp" />
+                            android:textSize="13sp"
+                            app:cornerRadius="22dp" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnAlignRight"
                             android:layout_width="0dp"
-                            android:layout_height="34dp"
+                            android:layout_height="44dp"
                             android:layout_weight="1"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
                             android:text="Right"
-                            android:textSize="11sp"
-                            app:cornerRadius="17dp" />
+                            android:textSize="13sp"
+                            app:cornerRadius="22dp" />
                     </LinearLayout>
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:layout_marginBottom="6dp"
+                        android:text="Info Display"
+                        android:textColor="#E6E1E5"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -655,37 +675,37 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnInfoAuto"
                             android:layout_width="0dp"
-                            android:layout_height="34dp"
+                            android:layout_height="44dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="6dp"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
                             android:text="Auto Info"
-                            android:textSize="11sp"
-                            app:cornerRadius="17dp" />
+                            android:textSize="13sp"
+                            app:cornerRadius="22dp" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnInfoDate"
                             android:layout_width="0dp"
-                            android:layout_height="34dp"
+                            android:layout_height="44dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="6dp"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
                             android:text="Date"
-                            android:textSize="11sp"
-                            app:cornerRadius="17dp" />
+                            android:textSize="13sp"
+                            app:cornerRadius="22dp" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnInfoOff"
                             android:layout_width="0dp"
-                            android:layout_height="34dp"
+                            android:layout_height="44dp"
                             android:layout_weight="1"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
                             android:text="Off"
-                            android:textSize="11sp"
-                            app:cornerRadius="17dp" />
+                            android:textSize="13sp"
+                            app:cornerRadius="22dp" />
                     </LinearLayout>
 
                     <LinearLayout
@@ -698,38 +718,48 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnChipBattery"
                             android:layout_width="0dp"
-                            android:layout_height="32dp"
+                            android:layout_height="44dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="6dp"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
                             android:text="Battery"
-                            android:textSize="10sp"
-                            app:cornerRadius="16dp" />
+                            android:textSize="12sp"
+                            app:cornerRadius="22dp" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnChipAlarm"
                             android:layout_width="0dp"
-                            android:layout_height="32dp"
+                            android:layout_height="44dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="6dp"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
                             android:text="Alarm"
-                            android:textSize="10sp"
-                            app:cornerRadius="16dp" />
+                            android:textSize="12sp"
+                            app:cornerRadius="22dp" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnChipWeekday"
                             android:layout_width="0dp"
-                            android:layout_height="32dp"
+                            android:layout_height="44dp"
                             android:layout_weight="1"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
                             android:text="Weekday"
-                            android:textSize="10sp"
-                            app:cornerRadius="16dp" />
+                            android:textSize="12sp"
+                            app:cornerRadius="22dp" />
                     </LinearLayout>
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:layout_marginBottom="6dp"
+                        android:text="Clock Font Family"
+                        android:textColor="#E6E1E5"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -740,7 +770,7 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnFontCond"
                             android:layout_width="0dp"
-                            android:layout_height="32dp"
+                            android:layout_height="44dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="5dp"
                             android:insetTop="0dp"
@@ -748,13 +778,13 @@
                             android:paddingStart="4dp"
                             android:paddingEnd="4dp"
                             android:text="Cond"
-                            android:textSize="10sp"
-                            app:cornerRadius="16dp" />
+                            android:textSize="12sp"
+                            app:cornerRadius="22dp" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnFontSans"
                             android:layout_width="0dp"
-                            android:layout_height="32dp"
+                            android:layout_height="44dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="5dp"
                             android:insetTop="0dp"
@@ -762,13 +792,13 @@
                             android:paddingStart="4dp"
                             android:paddingEnd="4dp"
                             android:text="Sans"
-                            android:textSize="10sp"
-                            app:cornerRadius="16dp" />
+                            android:textSize="12sp"
+                            app:cornerRadius="22dp" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnFontSerif"
                             android:layout_width="0dp"
-                            android:layout_height="32dp"
+                            android:layout_height="44dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="5dp"
                             android:insetTop="0dp"
@@ -776,22 +806,32 @@
                             android:paddingStart="4dp"
                             android:paddingEnd="4dp"
                             android:text="Serif"
-                            android:textSize="10sp"
-                            app:cornerRadius="16dp" />
+                            android:textSize="12sp"
+                            app:cornerRadius="22dp" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnFontMono"
                             android:layout_width="0dp"
-                            android:layout_height="32dp"
+                            android:layout_height="44dp"
                             android:layout_weight="1"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
                             android:paddingStart="4dp"
                             android:paddingEnd="4dp"
                             android:text="Mono"
-                            android:textSize="10sp"
-                            app:cornerRadius="16dp" />
+                            android:textSize="12sp"
+                            app:cornerRadius="22dp" />
                     </LinearLayout>
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:layout_marginBottom="6dp"
+                        android:text="Date Position"
+                        android:textColor="#E6E1E5"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -802,37 +842,37 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnDateTop"
                             android:layout_width="0dp"
-                            android:layout_height="32dp"
+                            android:layout_height="44dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="6dp"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
                             android:text="Date Top"
-                            android:textSize="10sp"
-                            app:cornerRadius="16dp" />
+                            android:textSize="12sp"
+                            app:cornerRadius="22dp" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnDateBottom"
                             android:layout_width="0dp"
-                            android:layout_height="32dp"
+                            android:layout_height="44dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="6dp"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
                             android:text="Bottom"
-                            android:textSize="10sp"
-                            app:cornerRadius="16dp" />
+                            android:textSize="12sp"
+                            app:cornerRadius="22dp" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnDateOff"
                             android:layout_width="0dp"
-                            android:layout_height="32dp"
+                            android:layout_height="44dp"
                             android:layout_weight="1"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
                             android:text="Hide Date"
-                            android:textSize="10sp"
-                            app:cornerRadius="16dp" />
+                            android:textSize="12sp"
+                            app:cornerRadius="22dp" />
                     </LinearLayout>
 
                     <LinearLayout
@@ -846,7 +886,7 @@
                             android:layout_weight="1"
                             android:text="Clock Size"
                             android:textColor="#CAC4D0"
-                            android:textSize="11sp" />
+                            android:textSize="13sp" />
 
                         <TextView
                             android:id="@+id/tvStudioSizeVal"
@@ -854,7 +894,7 @@
                             android:layout_height="wrap_content"
                             android:text="100%"
                             android:textColor="#D0BCFF"
-                            android:textSize="11sp" />
+                            android:textSize="13sp" />
                     </LinearLayout>
 
                     <SeekBar
@@ -877,7 +917,7 @@
                             android:layout_weight="1"
                             android:text="Clock Vertical Position"
                             android:textColor="#CAC4D0"
-                            android:textSize="11sp" />
+                            android:textSize="13sp" />
 
                         <TextView
                             android:id="@+id/tvStudioYPosVal"
@@ -885,7 +925,7 @@
                             android:layout_height="wrap_content"
                             android:text="36%"
                             android:textColor="#D0BCFF"
-                            android:textSize="11sp" />
+                            android:textSize="13sp" />
                     </LinearLayout>
 
                     <SeekBar
@@ -917,7 +957,7 @@
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnStudioApply"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="52dp"
             android:layout_marginTop="6dp"
             android:text="Save"
             android:textColor="#381E72"

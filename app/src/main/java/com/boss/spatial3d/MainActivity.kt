@@ -266,10 +266,17 @@ class MainActivity : AppCompatActivity() {
 
         val infoText = TextView(this).apply {
             text = """
-                Spatial3D • Version 3.7
+                Spatial3D • Version 3.8
                 Engine: OpenGL ES 2.0 + ML Kit Subject Depth
 
-                ━━ v3.7 (Current) ━━
+                ━━ v3.8 (Current) ━━
+                • Fixed custom text drag & pinch lag (removed per-frame UI chip rebuilds)
+                • Flexible text selection box that dynamically expands/shrinks to match text length, lines, and font
+                • Fixed background inpainting halo/ghosting bug with wider 5px fringe erosion, full 220-pass core fill, and soft expanded blending
+                • Restored all missing Clock Studio section headings (Alignment, Info Display, Font Family, Date Position)
+                • Upgraded Clock Studio & Magic Mask buttons to larger native Pixel Material 3 touch targets (44dp–48dp)
+
+                ━━ v3.7 ━━
                 • Fixed object/car tilting shimmer with NPOT mipmaps, 5-tap mask edge AA, and gyro deadzone (zero resolution loss)
                 • Added Engine Settings (⚙ Engine) to switch Smart On-Demand vs Continuous 60 FPS + Anti-Shimmer + 4× Lite Mask RAM
                 • Added separate Opacity sliders for both Clock Face and Custom Texts
