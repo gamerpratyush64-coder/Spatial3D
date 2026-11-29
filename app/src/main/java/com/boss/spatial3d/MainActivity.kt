@@ -266,10 +266,14 @@ class MainActivity : AppCompatActivity() {
 
         val infoText = TextView(this).apply {
             text = """
-                Spatial3D • Version 3.8.2
+                Spatial3D • Version 3.9
                 Engine: OpenGL ES 2.0 + ML Kit Subject Depth
 
-                ━━ v3.8.2 (Current) ━━
+                ━━ v3.9 (Current) ━━
+                • Replaced blurry diffusion background fill with PatchMatch Exemplar Texture Synthesis + full-resolution pixel reconstruction (generates real crisp background texture & drips with zero blur)
+                • Fixed Homescreen wallpaper flashing for a split second when waking phone via power button (pre-renders Lockscreen frame into SurfaceFlinger front buffer on screen off before pausing GL)
+
+                ━━ v3.8.2 ━━
                 • Fixed background smudging/halo around subject edges (bg inpainting now composites strictly inside subject mask so real background is never touched)
                 • Fixed Lock → Home unlock transition lag with early keyguard unlock detection, temporary 60Hz transition boost, ease-out cubic motion, and cached overlays
 

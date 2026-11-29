@@ -12,6 +12,7 @@ import android.hardware.SensorManager
 import android.opengl.GLSurfaceView
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.service.wallpaper.WallpaperService
 import android.view.SurfaceHolder
@@ -29,6 +30,7 @@ class SpatialWallpaperService : WallpaperService() {
         private lateinit var renderer: SpatialRenderer
         private lateinit var sensorManager: SensorManager
         private lateinit var keyguardManager: KeyguardManager
+        private lateinit var powerManager: PowerManager
         private var rotationSensor: Sensor? = null
         private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -41,11 +43,19 @@ class SpatialWallpaperService : WallpaperService() {
         private var isOnDemandMode = true
         private var isVisibleNow = false
         private var isTransitionBoosting = false
+        private var isGlPaused = false
 
         private var pendingUnlockAnim = false
         private var unlockTimestampMs = 0L
         private var lastTextureSignature = ""
         private var lastOverlaySignature = ""
+
+        private val deferredPauseRunnable = Runnable {
+            if (!isVisibleNow && !isGlPaused) {
+                isGlPaused = true
+                glSurfaceView?.onPause()
+            }
+        }
 
         private val secondTickRunnable = object : Runnable {
             override fun run() {
@@ -69,11 +79,33 @@ class SpatialWallpaperService : WallpaperService() {
             }
         }
 
+        // Pre-renders Lockscreen frame into SurfaceFlinger's front buffer while display is off
+        // so pressing Power to wake NEVER flashes the stale Homescreen frame!
+        private fun preRenderLockscreenFrameAndPause() {
+            mainHandler.removeCallbacks(deferredPauseRunnable)
+            pendingUnlockAnim = false
+            setRenderBoost(false)
+
+            renderer.targetTransition = 0f
+            renderer.transitionProgress = 0f
+            val hasLockOverlay = renderer.clockConfig.enabled || CustomTextStore.load(applicationContext, "lock").isNotEmpty()
+            renderer.targetClockAlpha = if (hasLockOverlay) 1f else 0f
+            renderer.clockAlpha = renderer.targetClockAlpha
+            renderer.tiltX = 0f
+            renderer.tiltY = 0f
+
+            if (isGlPaused) {
+                isGlPaused = false
+                glSurfaceView?.onResume()
+            }
+            glSurfaceView?.requestRender()
+            mainHandler.postDelayed(deferredPauseRunnable, 65L)
+        }
+
         private fun triggerImmediateUnlockTransition() {
             if (renderer.targetTransition >= 0.99f) return
             unlockTimestampMs = SystemClock.uptimeMillis()
             pendingUnlockAnim = false
-            // Immediate 14% visual kick + 60Hz boost so transition moves in lockstep with launcher unlock
             if (renderer.transitionProgress < 0.14f) renderer.transitionProgress = 0.14f
             renderer.targetTransition = 1f
             renderer.targetClockAlpha = 0f
@@ -87,7 +119,7 @@ class SpatialWallpaperService : WallpaperService() {
                     Intent.ACTION_TIME_TICK,
                     Intent.ACTION_TIME_CHANGED -> {
                         renderer.needsClockRedraw = true
-                        glSurfaceView?.requestRender()
+                        if (isVisibleNow) glSurfaceView?.requestRender()
                     }
                     Intent.ACTION_USER_PRESENT -> {
                         unlockTimestampMs = SystemClock.uptimeMillis()
@@ -100,14 +132,7 @@ class SpatialWallpaperService : WallpaperService() {
                         }
                     }
                     Intent.ACTION_SCREEN_OFF -> {
-                        pendingUnlockAnim = false
-                        setRenderBoost(false)
-                        renderer.targetTransition = 0f
-                        renderer.transitionProgress = 0f
-                        val hasLockOverlay = renderer.clockConfig.enabled || CustomTextStore.load(applicationContext, "lock").isNotEmpty()
-                        renderer.targetClockAlpha = if (hasLockOverlay) 1f else 0f
-                        renderer.clockAlpha = renderer.targetClockAlpha
-                        if (isVisibleNow) glSurfaceView?.requestRender()
+                        preRenderLockscreenFrameAndPause()
                     }
                     Intent.ACTION_SCREEN_ON -> {
                         val locked = isPreview || keyguardManager.isKeyguardLocked
@@ -145,6 +170,7 @@ class SpatialWallpaperService : WallpaperService() {
             }
             sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
             keyguardManager = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+            powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
             rotationSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
                 ?: sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
 
@@ -195,6 +221,8 @@ class SpatialWallpaperService : WallpaperService() {
             super.onVisibilityChanged(visible)
             isVisibleNow = visible
             if (visible) {
+                mainHandler.removeCallbacks(deferredPauseRunnable)
+
                 val prefs = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
                 renderer.intensity = prefs.getFloat("intensity", 0.035f)
                 renderer.zoom = prefs.getFloat("zoom", 1.05f)
@@ -214,7 +242,6 @@ class SpatialWallpaperService : WallpaperService() {
                     renderer.needsReload = true
                 }
 
-                // Only re-render overlay bitmaps if settings/text changed (avoids 150ms stall on unlock/home!)
                 val ovSig = computeOverlaySignature()
                 if (ovSig != lastOverlaySignature) {
                     lastOverlaySignature = ovSig
@@ -251,7 +278,10 @@ class SpatialWallpaperService : WallpaperService() {
                 hasBaseline = false
                 rotationSensor?.let { sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
                 renderer.resumeVideo()
-                glSurfaceView?.onResume()
+                if (isGlPaused) {
+                    isGlPaused = false
+                    glSurfaceView?.onResume()
+                }
                 glSurfaceView?.requestRender()
 
                 mainHandler.removeCallbacks(secondTickRunnable)
@@ -263,12 +293,22 @@ class SpatialWallpaperService : WallpaperService() {
                 setRenderBoost(false)
                 sensorManager.unregisterListener(this)
                 renderer.pauseVideo()
-                glSurfaceView?.onPause()
+
+                if (!powerManager.isInteractive || keyguardManager.isKeyguardLocked) {
+                    // Screen is turning off -> swap Lockscreen frame into front buffer before pausing GL!
+                    preRenderLockscreenFrameAndPause()
+                } else {
+                    // Switched to a foreground app -> pause GL immediately
+                    mainHandler.removeCallbacks(deferredPauseRunnable)
+                    if (!isGlPaused) {
+                        isGlPaused = true
+                        glSurfaceView?.onPause()
+                    }
+                }
             }
         }
 
         override fun onSensorChanged(event: SensorEvent) {
-            // Early unlock detection: keyguardManager flips false BEFORE ACTION_USER_PRESENT arrives!
             if (!isPreview && renderer.targetTransition < 0.5f && !keyguardManager.isKeyguardLocked) {
                 triggerImmediateUnlockTransition()
             }
@@ -300,6 +340,7 @@ class SpatialWallpaperService : WallpaperService() {
         override fun onDestroy() {
             super.onDestroy()
             mainHandler.removeCallbacks(secondTickRunnable)
+            mainHandler.removeCallbacks(deferredPauseRunnable)
             try { applicationContext.unregisterReceiver(lockReceiver) } catch (_: Exception) {}
             sensorManager.unregisterListener(this)
             renderer.releaseVideo()

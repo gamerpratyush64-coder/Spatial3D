@@ -417,8 +417,8 @@ object DepthGenerator {
 
     private fun createInpaintedBackground(rawBitmap: Bitmap, maskBitmap: Bitmap): Bitmap {
         val w = rawBitmap.width; val h = rawBitmap.height
-        val scale = min(1f, 600f / max(w, h))
-        val sw = max(1, (w * scale).toInt()); val sh = max(1, (h * scale).toInt()); val sn = sw * sh
+        val scale = min(1f, 380f / max(w, h))
+        val sw = max(16, (w * scale).toInt()); val sh = max(16, (h * scale).toInt()); val sn = sw * sh
         val smallPhoto = Bitmap.createScaledBitmap(rawBitmap, sw, sh, true)
         val smallMask = Bitmap.createScaledBitmap(maskBitmap, sw, sh, true)
         val srcPixels = IntArray(sn); val mPixels = IntArray(sn)
@@ -426,93 +426,249 @@ object DepthGenerator {
         smallMask.getPixels(mPixels, 0, sw, 0, 0, sw, sh)
         smallPhoto.recycle(); smallMask.recycle()
 
-        // 3px inward safety margin ONLY for color sampling so subject fringe doesn't bleed inward
+        // Valid exemplar source pool: strictly clean background (3px safety margin away from subject)
         val rawKnown = BooleanArray(sn) { Color.red(mPixels[it]) < 24 }
-        val origKnown = erodeCircle(rawKnown, sw, sh, 3)
-        var known = origKnown.copyOf()
+        val validSrc = erodeCircle(rawKnown, sw, sh, 3)
 
-        var bgR = 0.0; var bgG = 0.0; var bgB = 0.0; var bgCnt = 0
-        for (i in 0 until sn) {
-            if (origKnown[i]) {
-                bgR += Color.red(srcPixels[i])
-                bgG += Color.green(srcPixels[i])
-                bgB += Color.blue(srcPixels[i])
-                bgCnt++
+        // Collect all valid background source coordinates (interior 3px from borders for 7x7 patches)
+        val srcXs = ArrayList<Int>(sn / 2)
+        val srcYs = ArrayList<Int>(sn / 2)
+        for (y in 3 until sh - 3) {
+            val row = y * sw
+            for (x in 3 until sw - 3) {
+                if (validSrc[row + x]) {
+                    srcXs.add(x)
+                    srcYs.add(y)
+                }
             }
         }
-        val avgR = if (bgCnt > 0) (bgR / bgCnt).toFloat() else 128f
-        val avgG = if (bgCnt > 0) (bgG / bgCnt).toFloat() else 128f
-        val avgB = if (bgCnt > 0) (bgB / bgCnt).toFloat() else 128f
+        if (srcXs.isEmpty()) {
+            return rawBitmap.copy(Bitmap.Config.ARGB_8888, false)
+        }
 
-        val rBuf = FloatArray(sn) { if (origKnown[it]) Color.red(srcPixels[it]).toFloat() else avgR }
-        val gBuf = FloatArray(sn) { if (origKnown[it]) Color.green(srcPixels[it]).toFloat() else avgG }
-        val bBuf = FloatArray(sn) { if (origKnown[it]) Color.blue(srcPixels[it]).toFloat() else avgB }
+        // Step 1: Fast rough color guide inside hole so PatchMatch has structural context on pass 1
+        var known = validSrc.copyOf()
+        val workPixels = srcPixels.copyOf()
+        val rBuf = FloatArray(sn) { Color.red(srcPixels[it]).toFloat() }
+        val gBuf = FloatArray(sn) { Color.green(srcPixels[it]).toFloat() }
+        val bBuf = FloatArray(sn) { Color.blue(srcPixels[it]).toFloat() }
         val nr = rBuf.copyOf(); val ng = gBuf.copyOf(); val nb = bBuf.copyOf()
-        val nxOff = intArrayOf(-1, 1, 0, 0, -1, 1, -1, 1); val nyOff = intArrayOf(0, 0, -1, 1, -1, -1, 1, 1)
-        val nWts = floatArrayOf(1f, 1f, 1f, 1f, 0.7f, 0.7f, 0.7f, 0.7f)
+        val nxOff = intArrayOf(-1, 1, 0, 0); val nyOff = intArrayOf(0, 0, -1, 1)
 
-        repeat(180) {
+        repeat(140) {
             val nextKnown = known.copyOf(); var remaining = 0
             for (y in 0 until sh) {
                 val row = y * sw
                 for (x in 0 until sw) {
                     val i = row + x
                     if (!known[i]) {
-                        var rs = 0f; var gs = 0f; var bs = 0f; var ws = 0f
-                        for (k in 0 until 8) {
+                        var rs = 0f; var gs = 0f; var bs = 0f; var cnt = 0
+                        for (k in 0 until 4) {
                             val nx = x + nxOff[k]; val ny = y + nyOff[k]
                             if (nx in 0 until sw && ny in 0 until sh) {
                                 val ni = ny * sw + nx
-                                if (known[ni]) { val wt = nWts[k]; rs += rBuf[ni] * wt; gs += gBuf[ni] * wt; bs += bBuf[ni] * wt; ws += wt }
+                                if (known[ni]) { rs += rBuf[ni]; gs += gBuf[ni]; bs += bBuf[ni]; cnt++ }
                             }
                         }
-                        if (ws > 0f) { nr[i] = rs / ws; ng[i] = gs / ws; nb[i] = bs / ws; nextKnown[i] = true } else remaining++
+                        if (cnt > 0) { nr[i] = rs / cnt; ng[i] = gs / cnt; nb[i] = bs / cnt; nextKnown[i] = true } else remaining++
                     }
                 }
             }
             System.arraycopy(nr, 0, rBuf, 0, sn); System.arraycopy(ng, 0, gBuf, 0, sn); System.arraycopy(nb, 0, bBuf, 0, sn)
             known = nextKnown; if (remaining == 0) return@repeat
         }
-
-        repeat(6) {
-            for (y in 1 until sh - 1) {
-                val row = y * sw
-                for (x in 1 until sw - 1) {
-                    val i = row + x
-                    if (!origKnown[i]) {
-                        nr[i] = (rBuf[i - 1] + rBuf[i + 1] + rBuf[i - sw] + rBuf[i + sw]) * 0.25f
-                        ng[i] = (gBuf[i - 1] + gBuf[i + 1] + gBuf[i - sw] + gBuf[i + sw]) * 0.25f
-                        nb[i] = (bBuf[i - 1] + bBuf[i + 1] + bBuf[i - sw] + bBuf[i + sw]) * 0.25f
-                    }
-                }
-            }
-            System.arraycopy(nr, 0, rBuf, 0, sn); System.arraycopy(ng, 0, gBuf, 0, sn); System.arraycopy(nb, 0, bBuf, 0, sn)
-        }
-
-        val filledPixels = IntArray(sn) { Color.rgb(rBuf[it].toInt().coerceIn(0, 255), gBuf[it].toInt().coerceIn(0, 255), bBuf[it].toInt().coerceIn(0, 255)) }
-        val filledSmall = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888).apply { setPixels(filledPixels, 0, sw, 0, 0, sw, sh) }
-        val filledFull = Bitmap.createScaledBitmap(filledSmall, w, h, true); filledSmall.recycle()
-
-        // Composite STRICTLY inside fullMaskPixels so real background outside the subject is NEVER smudged
-        val n = w * h; val origPixels = IntArray(n); val fillFullPixels = IntArray(n); val fullMaskPixels = IntArray(n)
-        rawBitmap.getPixels(origPixels, 0, w, 0, 0, w, h)
-        filledFull.getPixels(fillFullPixels, 0, w, 0, 0, w, h)
-        maskBitmap.getPixels(fullMaskPixels, 0, w, 0, 0, w, h)
-        filledFull.recycle()
-
-        for (i in 0 until n) {
-            val m = Color.red(fullMaskPixels[i])
-            if (m > 12) {
-                val t = ((m - 12) / 48f).coerceIn(0f, 1f)
-                val o = origPixels[i]; val f = fillFullPixels[i]
-                origPixels[i] = Color.rgb(
-                    (Color.red(o) * (1f - t) + Color.red(f) * t).toInt(),
-                    (Color.green(o) * (1f - t) + Color.green(f) * t).toInt(),
-                    (Color.blue(o) * (1f - t) + Color.blue(f) * t).toInt()
+        for (i in 0 until sn) {
+            if (!validSrc[i]) {
+                workPixels[i] = Color.rgb(
+                    rBuf[i].toInt().coerceIn(0, 255),
+                    gBuf[i].toInt().coerceIn(0, 255),
+                    bBuf[i].toInt().coerceIn(0, 255)
                 )
             }
         }
-        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { setPixels(origPixels, 0, w, 0, 0, w, h) }
+
+        // Step 2: PatchMatch Nearest-Neighbor Field (NNF) — maps every hole pixel to a real background patch
+        val nnX = IntArray(sn)
+        val nnY = IntArray(sn)
+        val nnCost = IntArray(sn) { Int.MAX_VALUE }
+        val rng = java.util.Random(42L)
+        val srcCount = srcXs.size
+
+        // Check if a 7x7 patch centered at (sx, sy) stays inside clean background
+        val validPatchCenter = BooleanArray(sn)
+        for (y in 3 until sh - 3) {
+            val row = y * sw
+            for (x in 3 until sw - 3) {
+                if (validSrc[row + x] &&
+                    validSrc[(y - 3) * sw + (x - 3)] && validSrc[(y - 3) * sw + (x + 3)] &&
+                    validSrc[(y + 3) * sw + (x - 3)] && validSrc[(y + 3) * sw + (x + 3)]
+                ) {
+                    validPatchCenter[row + x] = true
+                }
+            }
+        }
+
+        // 9-tap strided 7x7 patch SSD (captures full 7x7 structure + vertical/horizontal lines at 5x speed)
+        val tapX = intArrayOf(-3, 0, 3, -3, 0, 3, -3, 0, 3)
+        val tapY = intArrayOf(-3, -3, -3, 0, 0, 0, 3, 3, 3)
+
+        fun patchCost(tx: Int, ty: Int, sx: Int, sy: Int): Int {
+            var sum = 0
+            for (t in 0 until 9) {
+                val p1 = workPixels[(ty + tapY[t]) * sw + (tx + tapX[t])]
+                val p2 = srcPixels[(sy + tapY[t]) * sw + (sx + tapX[t])]
+                val dr = Color.red(p1) - Color.red(p2)
+                val dg = Color.green(p1) - Color.green(p2)
+                val db = Color.blue(p1) - Color.blue(p2)
+                sum += dr * dr + dg * dg + db * db
+            }
+            return sum
+        }
+
+        // Initialize NNF for hole pixels with random clean background coordinates
+        for (y in 3 until sh - 3) {
+            val row = y * sw
+            for (x in 3 until sw - 3) {
+                val i = row + x
+                if (validSrc[i]) {
+                    nnX[i] = x; nnY[i] = y; nnCost[i] = 0
+                } else {
+                    val pick = rng.nextInt(srcCount)
+                    val sx = srcXs[pick]; val sy = srcYs[pick]
+                    nnX[i] = sx; nnY[i] = sy
+                    nnCost[i] = patchCost(x, y, sx, sy)
+                }
+            }
+        }
+
+        // Step 3: 4 PatchMatch iterations (Alternating Propagation + Multi-Scale Random Search + Pixel Synthesis)
+        val maxRadius = max(sw, sh) / 2
+        for (iter in 0 until 4) {
+            val forward = (iter % 2 == 0)
+            val yRange = if (forward) (3 until sh - 3) else (sh - 4 downTo 3)
+            val xRange = if (forward) (3 until sw - 3) else (sw - 4 downTo 3)
+            val step = if (forward) -1 else 1
+
+            for (y in yRange) {
+                val row = y * sw
+                for (x in xRange) {
+                    val i = row + x
+                    if (validSrc[i]) continue
+
+                    var bestX = nnX[i]
+                    var bestY = nnY[i]
+                    var bestC = nnCost[i]
+
+                    // Propagate from horizontal neighbor
+                    val nxIdx = row + (x + step)
+                    if (!validSrc[nxIdx]) {
+                        val candX = nnX[nxIdx] - step
+                        val candY = nnY[nxIdx]
+                        if (candX in 3 until sw - 3 && candY in 3 until sh - 3 && validPatchCenter[candY * sw + candX]) {
+                            val c = patchCost(x, y, candX, candY)
+                            if (c < bestC) { bestC = c; bestX = candX; bestY = candY }
+                        }
+                    }
+
+                    // Propagate from vertical neighbor
+                    val nyIdx = (y + step) * sw + x
+                    if (!validSrc[nyIdx]) {
+                        val candX = nnX[nyIdx]
+                        val candY = nnY[nyIdx] - step
+                        if (candX in 3 until sw - 3 && candY in 3 until sh - 3 && validPatchCenter[candY * sw + candX]) {
+                            val c = patchCost(x, y, candX, candY)
+                            if (c < bestC) { bestC = c; bestX = candX; bestY = candY }
+                        }
+                    }
+
+                    // Random search across decreasing radii (local texture + global exemplars)
+                    var rad = maxRadius
+                    while (rad >= 2) {
+                        val rx = (bestX + rng.nextInt(rad * 2 + 1) - rad).coerceIn(3, sw - 4)
+                        val ry = (bestY + rng.nextInt(rad * 2 + 1) - rad).coerceIn(3, sh - 4)
+                        if (validPatchCenter[ry * sw + rx]) {
+                            val c = patchCost(x, y, rx, ry)
+                            if (c < bestC) { bestC = c; bestX = rx; bestY = ry }
+                        }
+                        rad /= 2
+                    }
+
+                    nnX[i] = bestX; nnY[i] = bestY; nnCost[i] = bestC
+                }
+            }
+
+            // Update workPixels with crisp synthesized pixels from matched exemplars
+            for (y in 3 until sh - 3) {
+                val row = y * sw
+                for (x in 3 until sw - 3) {
+                    val i = row + x
+                    if (!validSrc[i]) {
+                        workPixels[i] = srcPixels[nnY[i] * sw + nnX[i]]
+                    }
+                }
+            }
+        }
+
+        // Fill border 3px strips of nnX/nnY by clamping to nearest inner pixel
+        for (y in 0 until sh) {
+            val cy = y.coerceIn(3, sh - 4)
+            for (x in 0 until sw) {
+                val cx = x.coerceIn(3, sw - 4)
+                val i = y * sw + x
+                if (x < 3 || x >= sw - 3 || y < 3 || y >= sh - 3) {
+                    nnX[i] = nnX[cy * sw + cx]
+                    nnY[i] = nnY[cy * sw + cx]
+                }
+            }
+        }
+
+        // Step 4: Full-Resolution Direct Exemplar Synthesis (ZERO upscaling blur!)
+        // Copies crisp native-resolution pixels directly from rawBitmap using the PatchMatch offset field
+        val n = w * h
+        val origPixels = IntArray(n)
+        val fullMaskPixels = IntArray(n)
+        rawBitmap.getPixels(origPixels, 0, w, 0, 0, w, h)
+        maskBitmap.getPixels(fullMaskPixels, 0, w, 0, 0, w, h)
+        val outPixels = origPixels.copyOf()
+
+        val sxScale = sw.toFloat() / w.toFloat()
+        val syScale = sh.toFloat() / h.toFloat()
+        val invX = w.toFloat() / sw.toFloat()
+        val invY = h.toFloat() / sh.toFloat()
+
+        for (y in 0 until h) {
+            val row = y * w
+            val syIdx = (y * syScale).toInt().coerceIn(0, sh - 1)
+            val sRow = syIdx * sw
+            for (x in 0 until w) {
+                val i = row + x
+                val m = Color.red(fullMaskPixels[i])
+                if (m > 10) {
+                    val sxIdx = (x * sxScale).toInt().coerceIn(0, sw - 1)
+                    val sIdx = sRow + sxIdx
+                    // Offset vector from small-grid PatchMatch scaled cleanly to full native resolution
+                    val dx = ((nnX[sIdx] - sxIdx) * invX).toInt()
+                    val dy = ((nnY[sIdx] - syIdx) * invY).toInt()
+                    val fullSrcX = (x + dx).coerceIn(0, w - 1)
+                    val fullSrcY = (y + dy).coerceIn(0, h - 1)
+                    val synthColor = origPixels[fullSrcY * w + fullSrcX]
+
+                    if (m >= 52) {
+                        outPixels[i] = synthColor
+                    } else {
+                        val t = ((m - 10) / 42f).coerceIn(0f, 1f)
+                        val o = origPixels[i]
+                        outPixels[i] = Color.rgb(
+                            (Color.red(o) * (1f - t) + Color.red(synthColor) * t).toInt(),
+                            (Color.green(o) * (1f - t) + Color.green(synthColor) * t).toInt(),
+                            (Color.blue(o) * (1f - t) + Color.blue(synthColor) * t).toInt()
+                        )
+                    }
+                }
+            }
+        }
+
+        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { setPixels(outPixels, 0, w, 0, 0, w, h) }
     }
 
     private fun saveBitmap(bitmap: Bitmap, file: File) {
