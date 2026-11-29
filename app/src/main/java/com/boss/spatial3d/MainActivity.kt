@@ -208,6 +208,7 @@ class MainActivity : AppCompatActivity() {
             pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }
 
+        findViewById<MaterialCardView>(R.id.btnInfoTag).setOnClickListener { showChangelogDialog() }
         findViewById<MaterialCardView>(R.id.cardClockStudio).setOnClickListener { openClockStudio() }
         findViewById<MaterialCardView>(R.id.cardFixMask).setOnClickListener { showMagicMaskChooser() }
         findViewById<MaterialCardView>(R.id.cardTransition).setOnClickListener { showTransitionDialog() }
@@ -253,6 +254,72 @@ class MainActivity : AppCompatActivity() {
         updateAodBadge()
     }
 
+
+    private fun showChangelogDialog() {
+        val scroll = android.widget.ScrollView(this)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(14), dp(20), dp(14))
+        }
+
+        val infoText = TextView(this).apply {
+            text = """
+                Spatial3D • Version 3.5
+                Engine: OpenGL ES 2.0 + ML Kit Subject Depth
+
+                ━━ v3.5 (Current) ━━
+                • Fixed crash when opening Custom Text / soft keyboard with Gotham Inline clock active
+                • Added adjustPan keyboard handling so the preview stays clean while typing
+                • Added corner Info & Changelog tag (ⓘ v3.5)
+
+                ━━ v3.4 ━━
+                • Added Always-On Display (OLED Pixel Shift & LCD Ultra-Low Brightness)
+                • Added Clock-Only AOD and Full-Screen Depth AOD options + Auto-Off timer
+                • Built-in geometric vector Gotham Inline clock face (transparent inner grooves)
+
+                ━━ v3.3 ━━
+                • Full-height Flux Clock Studio preview
+                • Tap clock/text or slide up to open collapsible options drawer
+                • 2-finger pinch & drag positioning for both Clock and Custom Text
+                • Added 9 Custom Text font styles
+
+                ━━ v3.2 ━━
+                • Fixed first-time wallpaper setup error with safe ML Kit fallback mask
+                • 2 side-by-side Lockscreen & Homescreen preview windows
+                • Unified Lock + Home Theme Packages in Recents
+                • Dedicated full-screen Magic Mask editor window
+                • Lock → Home GPU Transition Studio (6 styles, speed slider, .json import)
+
+                ━━ v3.1 ━━
+                • Personalize AMOLED Bento UI
+                • Independent Lockscreen & Homescreen 3D depth wallpapers
+                • OnePlus-style center-scaling Recent Wallpapers carousel
+
+                ━━ v3.0 ━━
+                • OxygenOS / ColorOS Flux UI
+                • Custom Depth Text rendered behind 3D subject
+                • Live Video Wallpaper support with gyroscope parallax
+                • Magic Circle auto-snap object selection mask tool
+
+                ━━ v2.0 – v2.2 ━━
+                • 13 built-in lockscreen clock faces + Info Display chips
+                • Custom .json clock face & .ttf font importer
+                • Interactive HSV Color Wheel & 2-finger Google Lens–style clock editor
+            """.trimIndent()
+            textSize = 12.5f
+            setTextColor(Color.parseColor("#E2E8F0"))
+            setLineSpacing(4f, 1.15f)
+        }
+        box.addView(infoText)
+        scroll.addView(box)
+
+        AlertDialog.Builder(this)
+            .setTitle("Spatial3D Info & Changelog")
+            .setView(scroll)
+            .setPositiveButton("Close", null)
+            .show()
+    }
+
     private fun openClockStudio() { startActivity(Intent(this, ClockStudioActivity::class.java)) }
 
     private fun showMagicMaskChooser() {
@@ -287,7 +354,6 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(swEnable)
 
-        // Display Style: Clock Face Only vs Full-Screen AOD
         root.addView(TextView(this).apply {
             text = "AOD Style"
             textSize = 12f; setTextColor(Color.parseColor("#A0ABC0")); setPadding(0, dp(10), 0, dp(6))
@@ -304,7 +370,6 @@ class MainActivity : AppCompatActivity() {
         modeRow.addView(btnClockOnly); modeRow.addView(btnFullScreen)
         root.addView(modeRow)
 
-        // Panel Type: OLED vs LCD (Ultra-Low Brightness)
         root.addView(TextView(this).apply {
             text = "Display Panel Compatibility"
             textSize = 12f; setTextColor(Color.parseColor("#A0ABC0")); setPadding(0, dp(12), 0, dp(6))
@@ -321,7 +386,6 @@ class MainActivity : AppCompatActivity() {
         panelRow.addView(btnOled); panelRow.addView(btnLcd)
         root.addView(panelRow)
 
-        // Brightness slider
         val brightRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(12), 0, dp(4))
         }
@@ -351,7 +415,6 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(seekBright)
 
-        // Auto-Off Timeout (protects LCD battery)
         root.addView(TextView(this).apply {
             text = "Auto-Off Timer"
             textSize = 12f; setTextColor(Color.parseColor("#A0ABC0")); setPadding(0, dp(10), 0, dp(6))

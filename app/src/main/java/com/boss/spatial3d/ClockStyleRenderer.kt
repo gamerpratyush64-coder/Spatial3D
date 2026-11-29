@@ -41,7 +41,7 @@ data class CustomClockSpec(
 
 data class ClockConfig(
     val enabled: Boolean = true,
-    val style: Int = 7, // Default showcases Gotham Inline, or user's saved style
+    val style: Int = 7,
     val customClockId: String? = null,
     val customFontPath: String? = null,
     val stacked: Boolean = false,
@@ -278,6 +278,7 @@ object ClockStyleRenderer {
         now: Date = Date(),
         context: Context? = null
     ) {
+        if (width < 20 || height < 20) return
         val baseColor = if (config.autoColor) Color.parseColor("#F8FAFC") else config.colorInt
         val primaryColor = applyAlpha(baseColor, 248)
         val secondaryColor = if (config.dualTone) {
@@ -337,7 +338,6 @@ object ClockStyleRenderer {
         }
     }
 
-    // 7: GOTHAM INLINE — Exact double-stripe transparent-groove retro geometric vector font (11 / 22 / 4x)
     private fun drawGothamInline(
         canvas: Canvas, w: Int, cx: Float, cy: Float,
         hh: String, mm: String, ss: String, info: String,
@@ -376,7 +376,6 @@ object ClockStyleRenderer {
             style = Paint.Style.FILL
         }
 
-        // Draw on an isolated layer so PorterDuff.Mode.CLEAR punches true transparent grooves inside each digit
         val pad = outerStroke * 1.2f
         val saveId = canvas.saveLayer(
             startX - pad, startY - pad,
@@ -394,7 +393,6 @@ object ClockStyleRenderer {
                 canvas.drawPath(path, outerPaint)
                 canvas.drawPath(path, clearPaint)
 
-                // Crisp double-bar bottom accent line under each digit (matches poster base bar)
                 val barY = ry + digitH + outerStroke * 0.34f
                 val barH = outerStroke * 0.24f
                 canvas.drawRect(rx, barY, rx + digitW, barY + barH, barPaint)
@@ -402,11 +400,12 @@ object ClockStyleRenderer {
         }
         canvas.restoreToCount(saveId)
 
-        // Wide-tracked bold uppercase date header right above the top row (e.g. THU. NOV 19)
         if (info.isNotEmpty()) {
             val gothamDatePaint = Paint(infoPaint).apply {
                 typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
-                textSize = (w * 0.036f * cfg.sizeFactor).coerceIn(18f, w * 0.055f)
+                val maxSz = maxOf(10f, w * 0.055f)
+                val minSz = minOf(maxSz, maxOf(8f, w * 0.025f))
+                textSize = (w * 0.036f * cfg.sizeFactor).coerceIn(minSz, maxSz)
                 letterSpacing = 0.16f
             }
             val cleanInfo = info.replace(",", ".")
@@ -431,7 +430,6 @@ object ClockStyleRenderer {
                 p.moveTo(l, t); p.lineTo(r, t); p.lineTo(r, b); p.lineTo(l, b); p.close()
             }
             '1' -> {
-                // Retro serif-top + wide flat base '1' matching 7178_2.png
                 p.moveTo(l + w * 0.08f, t + h * 0.10f)
                 p.lineTo(cx, t)
                 p.lineTo(cx, b)
@@ -439,7 +437,6 @@ object ClockStyleRenderer {
                 p.lineTo(r, b)
             }
             '2' -> {
-                // Wide squared-block '2' matching 7178_2.png
                 p.moveTo(l, t + h * 0.08f)
                 p.lineTo(l, t)
                 p.lineTo(r, t)
@@ -453,7 +450,6 @@ object ClockStyleRenderer {
                 p.moveTo(l + w * 0.16f, m); p.lineTo(r, m)
             }
             '4' -> {
-                // Sharp angular '4' matching 7178_2.png
                 p.moveTo(r - w * 0.12f, b)
                 p.lineTo(r - w * 0.12f, t)
                 p.lineTo(l, m + h * 0.08f)

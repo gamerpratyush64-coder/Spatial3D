@@ -210,8 +210,10 @@ class ClockStudioActivity : AppCompatActivity() {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 if (suppressSeekCallbacks) return
-                config = config.copy(customText = s?.toString() ?: "")
-                updatePreview()
+                try {
+                    config = config.copy(customText = s?.toString() ?: "")
+                    updatePreview()
+                } catch (_: Exception) {}
             }
             override fun afterTextChanged(s: Editable?) {}
         })

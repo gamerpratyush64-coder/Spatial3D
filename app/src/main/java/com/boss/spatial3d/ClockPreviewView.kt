@@ -117,7 +117,7 @@ class ClockPreviewView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         canvas.drawColor(Color.parseColor("#050608"))
-        if (phoneRect.isEmpty) return
+        if (phoneRect.isEmpty || phoneRect.width() < 24f || phoneRect.height() < 24f) return
 
         canvas.save()
         canvas.clipRect(phoneRect)
@@ -130,7 +130,7 @@ class ClockPreviewView @JvmOverloads constructor(
         val ph = phoneRect.height().toInt().coerceAtLeast(1)
 
         if (config.behindSubject) {
-            ClockStyleRenderer.drawClock(canvas, pw, ph, config, context = context)
+            try { ClockStyleRenderer.drawClock(canvas, pw, ph, config, context = context) } catch (_: Exception) {}
             canvas.restore()
             fgCutout?.let { drawCenterCrop(canvas, it, phoneRect) }
         } else {
@@ -138,7 +138,7 @@ class ClockPreviewView @JvmOverloads constructor(
             fgCutout?.let { drawCenterCrop(canvas, it, phoneRect) }
             canvas.save()
             canvas.translate(phoneRect.left, phoneRect.top)
-            ClockStyleRenderer.drawClock(canvas, pw, ph, config, context = context)
+            try { ClockStyleRenderer.drawClock(canvas, pw, ph, config, context = context) } catch (_: Exception) {}
             canvas.restore()
         }
 
