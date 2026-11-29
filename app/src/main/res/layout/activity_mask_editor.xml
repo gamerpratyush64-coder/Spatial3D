@@ -30,7 +30,7 @@
             android:textColor="#E6E1E5"
             android:textSize="15sp"
             app:backgroundTint="#1E1F25"
-            app:cornerRadius="18dp" />
+            app:cornerRadius="12dp" />
 
         <TextView
             android:id="@+id/tvMaskEditorTitle"
@@ -56,7 +56,7 @@
             android:textColor="#EADDFF"
             android:textSize="12sp"
             app:backgroundTint="#2B2930"
-            app:cornerRadius="18dp" />
+            app:cornerRadius="12dp" />
     </LinearLayout>
 
     <!-- Full-Screen Rounded Canvas -->
@@ -116,7 +116,7 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="8dp"
+            android:layout_marginBottom="10dp"
             android:orientation="horizontal">
 
             <com.google.android.material.button.MaterialButton
@@ -124,7 +124,7 @@
                 android:layout_width="0dp"
                 android:layout_height="46dp"
                 android:layout_weight="1.2"
-                android:layout_marginEnd="6dp"
+                android:layout_marginEnd="8dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 android:paddingStart="4dp"
@@ -133,14 +133,14 @@
                 android:textSize="11.5sp"
                 android:maxLines="1"
                 android:singleLine="true"
-                app:cornerRadius="23dp" />
+                app:cornerRadius="13dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnToolLasso"
                 android:layout_width="0dp"
                 android:layout_height="46dp"
                 android:layout_weight="0.9"
-                android:layout_marginEnd="6dp"
+                android:layout_marginEnd="8dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 android:paddingStart="4dp"
@@ -149,14 +149,14 @@
                 android:textSize="11.5sp"
                 android:maxLines="1"
                 android:singleLine="true"
-                app:cornerRadius="23dp" />
+                app:cornerRadius="13dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnToolBrush"
                 android:layout_width="0dp"
                 android:layout_height="46dp"
                 android:layout_weight="0.9"
-                android:layout_marginEnd="6dp"
+                android:layout_marginEnd="8dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 android:paddingStart="4dp"
@@ -165,7 +165,7 @@
                 android:textSize="11.5sp"
                 android:maxLines="1"
                 android:singleLine="true"
-                app:cornerRadius="23dp" />
+                app:cornerRadius="13dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnMaskUndo"
@@ -182,7 +182,7 @@
                 android:maxLines="1"
                 android:singleLine="true"
                 app:backgroundTint="#2B2930"
-                app:cornerRadius="23dp" />
+                app:cornerRadius="13dp" />
         </LinearLayout>
 
         <LinearLayout
@@ -195,7 +195,7 @@
                 android:layout_width="0dp"
                 android:layout_height="48dp"
                 android:layout_weight="1"
-                android:layout_marginEnd="6dp"
+                android:layout_marginEnd="8dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 android:paddingStart="4dp"
@@ -204,14 +204,14 @@
                 android:textSize="11.5sp"
                 android:maxLines="1"
                 android:singleLine="true"
-                app:cornerRadius="24dp" />
+                app:cornerRadius="13dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnBrushErase"
                 android:layout_width="0dp"
                 android:layout_height="48dp"
                 android:layout_weight="1"
-                android:layout_marginEnd="6dp"
+                android:layout_marginEnd="8dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 android:paddingStart="4dp"
@@ -220,14 +220,14 @@
                 android:textSize="11.5sp"
                 android:maxLines="1"
                 android:singleLine="true"
-                app:cornerRadius="24dp" />
+                app:cornerRadius="13dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnLassoIsolate"
                 android:layout_width="0dp"
                 android:layout_height="48dp"
                 android:layout_weight="1"
-                android:layout_marginEnd="6dp"
+                android:layout_marginEnd="8dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 android:paddingStart="4dp"
@@ -236,7 +236,7 @@
                 android:textSize="11.5sp"
                 android:maxLines="1"
                 android:singleLine="true"
-                app:cornerRadius="24dp" />
+                app:cornerRadius="13dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnSaveMask"
@@ -252,7 +252,7 @@
                 android:textSize="12sp"
                 android:textStyle="bold"
                 app:backgroundTint="#D0BCFF"
-                app:cornerRadius="24dp" />
+                app:cornerRadius="13dp" />
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>

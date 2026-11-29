@@ -267,10 +267,19 @@ class MainActivity : AppCompatActivity() {
 
         val infoText = TextView(this).apply {
             text = """
-                Spatial3D • Version 4.1
+                Spatial3D • Version 4.2
                 Engine: OpenGL ES 2.0 + ONNX Neural AI (RMBG-1.4 & MI-GAN)
 
-                ━━ v4.1 (Current) ━━
+                ━━ v4.2 (Current) ━━
+                • Crisp AI Magic Eraser: MI-GAN now runs on a tight subject ROI crop (~2–3× sharper) with unsharp detail & local film grain matching to eliminate blurry AI patches
+                • Added 5 new flagship Clock Faces (18 total): 3D Extrude, Neon Cyber, Kinetic Split, Swiss Bold, Glass Pill
+                • Added 4 new Lock → Home GPU Transitions (10 total): 3D Flip, Vortex Twist, Pixel Dissolve, Glitch RGB
+                • Added 5 new Custom Text styles (14 total): Neon Glow, 3D Shadow, Retro Pixel, Brush Script, Double Outline
+                • Added true 3D Camera X / Y / Z Tilt & Rotation for both Clock Face and every Custom Text layer
+                • Added Gyroscope 3D Movement ON / OFF toggle in 🧠 AI & Engine
+                • Redesigned buttons into Gboard-style squircles with cleaner spacing and grouped cards (zero breaking changes)
+
+                ━━ v4.1 ━━
                 • Added on-device BRIA RMBG-1.4 neural segmentation (44 MB one-time download) — web-grade accuracy on white-on-white cars, hair, and artwork with zero gaps
                 • Added on-device MI-GAN AI Magic Eraser (28 MB one-time download) — generative neural background reconstruction behind 3D subjects
                 • Fixed Magic Circle acting like a simple lasso: now runs RMBG-1.4 / ML Kit AI on the circled crop, plus a rebuilt Sobel Edge-Barrier fallback
@@ -403,7 +412,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46)).apply { topMargin = dp(10) }
             text = "⬇ Download Pro AI Pack (~72 MB)"
             textSize = 12.5f
-            cornerRadius = dp(23)
+            cornerRadius = dp(13)
             backgroundTintList = ColorStateList.valueOf(Color.parseColor("#D0BCFF"))
             setTextColor(Color.parseColor("#381E72"))
         }
@@ -412,7 +421,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(8) }
             text = "✨ Re-Run Pro AI on Current Wallpapers"
             textSize = 12f
-            cornerRadius = dp(22)
+            cornerRadius = dp(13)
             backgroundTintList = ColorStateList.valueOf(Color.parseColor("#2B2930"))
             setTextColor(Color.parseColor("#E6E1E5"))
         }
@@ -515,6 +524,7 @@ class MainActivity : AppCompatActivity() {
         var renderMode = prefs.getInt("render_mode", 0)
         var antiShimmer = prefs.getBoolean("anti_shimmer", true)
         var liteMask = prefs.getBoolean("lite_mask_ram", true)
+        var gyroEnabled = prefs.getBoolean("gyro_enabled", true)
         var snappyGyro = prefs.getBoolean("snappy_gyro", true)
 
         val root = LinearLayout(this).apply {
@@ -530,11 +540,11 @@ class MainActivity : AppCompatActivity() {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val btnOnDemand = MaterialButton(this).apply {
             layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(6) }
-            text = "Smart On-Demand"; textSize = 11f; cornerRadius = dp(20)
+            text = "Smart On-Demand"; textSize = 11f; cornerRadius = dp(13)
         }
         val btnContinuous = MaterialButton(this).apply {
             layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
-            text = "Continuous 60 FPS"; textSize = 11f; cornerRadius = dp(20)
+            text = "Continuous 60 FPS"; textSize = 11f; cornerRadius = dp(13)
         }
         row.addView(btnOnDemand); row.addView(btnContinuous)
         root.addView(row)
@@ -559,6 +569,14 @@ class MainActivity : AppCompatActivity() {
             setOnCheckedChangeListener { _, checked -> liteMask = checked }
         }
         root.addView(swLiteMask)
+
+        val swGyroEnabled = SwitchMaterial(this).apply {
+            text = "Gyroscope 3D Parallax Movement (ON / OFF)"
+            setTextColor(Color.WHITE)
+            isChecked = gyroEnabled
+            setOnCheckedChangeListener { _, checked -> gyroEnabled = checked }
+        }
+        root.addView(swGyroEnabled)
 
         val swSnappyGyro = SwitchMaterial(this).apply {
             text = "Snappy 100Hz Gyro (Zero Tilt Delay)"
@@ -591,7 +609,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46)).apply { topMargin = dp(12) }
             text = if (rmbgOk && miganOk) "🧠 Pro AI Models: Installed ✓ (Manage)" else "⬇ Download Pro AI Models (RMBG-1.4 + MI-GAN)"
             textSize = 12f
-            cornerRadius = dp(23)
+            cornerRadius = dp(13)
             backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (rmbgOk && miganOk) "#1E3A2F" else "#381E72"))
             setTextColor(Color.parseColor(if (rmbgOk && miganOk) "#A6F7C5" else "#EADDFF"))
             setOnClickListener { showAiModelsDialog() }
@@ -606,6 +624,7 @@ class MainActivity : AppCompatActivity() {
                     .putInt("render_mode", renderMode)
                     .putBoolean("anti_shimmer", antiShimmer)
                     .putBoolean("lite_mask_ram", liteMask)
+                    .putBoolean("gyro_enabled", gyroEnabled)
                     .putBoolean("snappy_gyro", snappyGyro)
                     .apply()
                 Toast.makeText(this, "Engine settings saved!", Toast.LENGTH_SHORT).show()

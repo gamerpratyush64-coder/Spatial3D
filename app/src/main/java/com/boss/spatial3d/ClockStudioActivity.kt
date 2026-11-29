@@ -86,6 +86,20 @@ class ClockStudioActivity : AppCompatActivity() {
     private lateinit var tvSizeVal: TextView
     private lateinit var seekYPos: SeekBar
     private lateinit var tvYPosVal: TextView
+    private lateinit var seekClockRotX: SeekBar
+    private lateinit var tvClockRotXVal: TextView
+    private lateinit var seekClockRotY: SeekBar
+    private lateinit var tvClockRotYVal: TextView
+    private lateinit var seekClockRotZ: SeekBar
+    private lateinit var tvClockRotZVal: TextView
+    private lateinit var btnResetClock3d: MaterialButton
+    private lateinit var seekTextRotX: SeekBar
+    private lateinit var tvTextRotXVal: TextView
+    private lateinit var seekTextRotY: SeekBar
+    private lateinit var tvTextRotYVal: TextView
+    private lateinit var seekTextRotZ: SeekBar
+    private lateinit var tvTextRotZVal: TextView
+    private lateinit var btnResetText3d: MaterialButton
 
     private var targetMode = "lock"
     private var config = ClockConfig()
@@ -196,6 +210,20 @@ class ClockStudioActivity : AppCompatActivity() {
         tvSizeVal = findViewById(R.id.tvStudioSizeVal)
         seekYPos = findViewById(R.id.seekStudioYPos)
         tvYPosVal = findViewById(R.id.tvStudioYPosVal)
+        seekClockRotX = findViewById(R.id.seekClockRotX)
+        tvClockRotXVal = findViewById(R.id.tvClockRotXVal)
+        seekClockRotY = findViewById(R.id.seekClockRotY)
+        tvClockRotYVal = findViewById(R.id.tvClockRotYVal)
+        seekClockRotZ = findViewById(R.id.seekClockRotZ)
+        tvClockRotZVal = findViewById(R.id.tvClockRotZVal)
+        btnResetClock3d = findViewById(R.id.btnResetClock3d)
+        seekTextRotX = findViewById(R.id.seekTextRotX)
+        tvTextRotXVal = findViewById(R.id.tvTextRotXVal)
+        seekTextRotY = findViewById(R.id.seekTextRotY)
+        tvTextRotYVal = findViewById(R.id.tvTextRotYVal)
+        seekTextRotZ = findViewById(R.id.seekTextRotZ)
+        tvTextRotZVal = findViewById(R.id.tvTextRotZVal)
+        btnResetText3d = findViewById(R.id.btnResetText3d)
 
         tvStudioTitle.text = if (targetMode == "home") "Homescreen Text" else "Clock & Text"
         studioTabRow.visibility = if (targetMode == "home") View.GONE else View.VISIBLE
@@ -380,6 +408,60 @@ class ClockStudioActivity : AppCompatActivity() {
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
+
+
+        fun bindRotSeek(sb: SeekBar, offset: Int, onDeg: (Float) -> Unit) {
+            sb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                    if (suppressSeekCallbacks) return
+                    onDeg((p - offset).toFloat())
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+        }
+
+        bindRotSeek(seekClockRotX, 55) { deg ->
+            tvClockRotXVal.text = "${deg.toInt()}°"
+            config = config.copy(rotX = deg)
+            updatePreview()
+        }
+        bindRotSeek(seekClockRotY, 55) { deg ->
+            tvClockRotYVal.text = "${deg.toInt()}°"
+            config = config.copy(rotY = deg)
+            updatePreview()
+        }
+        bindRotSeek(seekClockRotZ, 180) { deg ->
+            tvClockRotZVal.text = "${deg.toInt()}°"
+            config = config.copy(rotZ = deg)
+            updatePreview()
+        }
+        btnResetClock3d.setOnClickListener {
+            config = config.copy(rotX = 0f, rotY = 0f, rotZ = 0f)
+            syncSlidersFromConfig()
+            updatePreview()
+        }
+
+        bindRotSeek(seekTextRotX, 55) { deg ->
+            tvTextRotXVal.text = "${deg.toInt()}°"
+            updateSelectedText { it.copy(rotX = deg) }
+            updatePreview()
+        }
+        bindRotSeek(seekTextRotY, 55) { deg ->
+            tvTextRotYVal.text = "${deg.toInt()}°"
+            updateSelectedText { it.copy(rotY = deg) }
+            updatePreview()
+        }
+        bindRotSeek(seekTextRotZ, 180) { deg ->
+            tvTextRotZVal.text = "${deg.toInt()}°"
+            updateSelectedText { it.copy(rotZ = deg) }
+            updatePreview()
+        }
+        btnResetText3d.setOnClickListener {
+            updateSelectedText { it.copy(rotX = 0f, rotY = 0f, rotZ = 0f) }
+            syncTextSlidersOnly(textItems.firstOrNull { it.id == selectedTextId })
+            updatePreview()
+        }
 
         setDrawerOpen(false)
         switchTab(activeTab)
@@ -567,6 +649,12 @@ class ClockStudioActivity : AppCompatActivity() {
         val yProg = ((config.yPos * 100f) - 12f).toInt().coerceIn(0, 74)
         seekYPos.progress = yProg
         tvYPosVal.text = "${12 + yProg}%"
+        seekClockRotX.progress = (config.rotX.toInt() + 55).coerceIn(0, 110)
+        tvClockRotXVal.text = "${config.rotX.toInt()}°"
+        seekClockRotY.progress = (config.rotY.toInt() + 55).coerceIn(0, 110)
+        tvClockRotYVal.text = "${config.rotY.toInt()}°"
+        seekClockRotZ.progress = (config.rotZ.toInt() + 180).coerceIn(0, 360)
+        tvClockRotZVal.text = "${config.rotZ.toInt()}°"
         suppressSeekCallbacks = false
     }
 
@@ -578,6 +666,12 @@ class ClockStudioActivity : AppCompatActivity() {
         val sz = sel?.sizeFactor ?: 1.0f
         seekTextSize.progress = ((sz - 0.40f) / 1.60f * 100f).toInt().coerceIn(0, 100)
         tvTextSizeVal.text = "${(sz * 100).toInt()}%"
+        val rx = sel?.rotX?.toInt() ?: 0
+        val ry = sel?.rotY?.toInt() ?: 0
+        val rz = sel?.rotZ?.toInt() ?: 0
+        seekTextRotX.progress = (rx + 55).coerceIn(0, 110); tvTextRotXVal.text = "${rx}°"
+        seekTextRotY.progress = (ry + 55).coerceIn(0, 110); tvTextRotYVal.text = "${ry}°"
+        seekTextRotZ.progress = (rz + 180).coerceIn(0, 360); tvTextRotZVal.text = "${rz}°"
         suppressSeekCallbacks = false
     }
 
@@ -598,6 +692,12 @@ class ClockStudioActivity : AppCompatActivity() {
         val sz = sel?.sizeFactor ?: 1.0f
         seekTextSize.progress = ((sz - 0.40f) / 1.60f * 100f).toInt().coerceIn(0, 100)
         tvTextSizeVal.text = "${(sz * 100).toInt()}%"
+        val rx = sel?.rotX?.toInt() ?: 0
+        val ry = sel?.rotY?.toInt() ?: 0
+        val rz = sel?.rotZ?.toInt() ?: 0
+        seekTextRotX.progress = (rx + 55).coerceIn(0, 110); tvTextRotXVal.text = "${rx}°"
+        seekTextRotY.progress = (ry + 55).coerceIn(0, 110); tvTextRotYVal.text = "${ry}°"
+        seekTextRotZ.progress = (rz + 180).coerceIn(0, 360); tvTextRotZVal.text = "${rz}°"
         suppressSeekCallbacks = false
 
         val onBg = ColorStateList.valueOf(Color.parseColor("#D0BCFF"))
@@ -626,7 +726,7 @@ class ClockStudioActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(44)).apply { marginEnd = dp(8) }
                 text = "#${idx + 1} $preview"
                 textSize = 12.5f
-                cornerRadius = dp(22)
+                cornerRadius = dp(13)
                 backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (selected) "#D0BCFF" else "#2B2930"))
                 setTextColor(Color.parseColor(if (selected) "#381E72" else "#E6E1E5"))
                 setOnClickListener {
@@ -650,7 +750,7 @@ class ClockStudioActivity : AppCompatActivity() {
             val selected = activeFont == idx
             textFontContainer.addView(MaterialButton(this).apply {
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(44)).apply { marginEnd = dp(6) }
-                text = name; textSize = 12.5f; cornerRadius = dp(22)
+                text = name; textSize = 12.5f; cornerRadius = dp(13)
                 backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (selected) "#D0BCFF" else "#2B2930"))
                 setTextColor(Color.parseColor(if (selected) "#381E72" else "#E6E1E5"))
                 setOnClickListener {
@@ -668,7 +768,7 @@ class ClockStudioActivity : AppCompatActivity() {
 
         textColorContainer.addView(MaterialCardView(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(64), dp(36)).apply { marginEnd = dp(10) }
-            radius = dp(18).toFloat(); setCardBackgroundColor(Color.parseColor("#381E72"))
+            radius = dp(12).toFloat(); setCardBackgroundColor(Color.parseColor("#381E72"))
             strokeWidth = dp(1); strokeColor = Color.parseColor("#D0BCFF")
             addView(TextView(context).apply { text = "Wheel"; textSize = 12.5f; setTextColor(Color.parseColor("#EADDFF")); gravity = Gravity.CENTER })
             setOnClickListener { showColorWheelDialog(forText = true) }
@@ -678,7 +778,7 @@ class ClockStudioActivity : AppCompatActivity() {
             val selected = selColor == colorVal
             textColorContainer.addView(MaterialCardView(this).apply {
                 layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(10) }
-                radius = dp(18).toFloat(); setCardBackgroundColor(colorVal)
+                radius = dp(12).toFloat(); setCardBackgroundColor(colorVal)
                 strokeWidth = dp(if (selected) 3 else 1)
                 strokeColor = Color.parseColor(if (selected) "#D0BCFF" else "#49454F")
                 setOnClickListener {
@@ -768,7 +868,7 @@ class ClockStudioActivity : AppCompatActivity() {
             val selected = config.customClockId == spec.id
             styleContainer.addView(MaterialButton(this).apply {
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(44)).apply { marginEnd = dp(8) }
-                text = "★ ${spec.name}"; textSize = 13f; cornerRadius = dp(22)
+                text = "★ ${spec.name}"; textSize = 13f; cornerRadius = dp(13)
                 backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (selected) "#D0BCFF" else "#2B2930"))
                 setTextColor(Color.parseColor(if (selected) "#381E72" else "#E6E1E5"))
                 setOnClickListener { config = config.copy(customClockId = spec.id); buildStyleChips(); updatePreview() }
@@ -784,7 +884,7 @@ class ClockStudioActivity : AppCompatActivity() {
             val selected = config.customClockId == null && config.style == idx
             styleContainer.addView(MaterialButton(this).apply {
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(44)).apply { marginEnd = dp(8) }
-                text = name; textSize = 13f; cornerRadius = dp(22)
+                text = name; textSize = 13f; cornerRadius = dp(13)
                 backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (selected) "#D0BCFF" else "#2B2930"))
                 setTextColor(Color.parseColor(if (selected) "#381E72" else "#E6E1E5"))
                 setOnClickListener { config = config.copy(style = idx, customClockId = null); buildStyleChips(); updatePreview() }
@@ -796,7 +896,7 @@ class ClockStudioActivity : AppCompatActivity() {
         colorContainer.removeAllViews()
         colorContainer.addView(MaterialCardView(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(64), dp(36)).apply { marginEnd = dp(10) }
-            radius = dp(18).toFloat(); setCardBackgroundColor(Color.parseColor("#381E72"))
+            radius = dp(12).toFloat(); setCardBackgroundColor(Color.parseColor("#381E72"))
             strokeWidth = dp(1); strokeColor = Color.parseColor("#D0BCFF")
             addView(TextView(context).apply { text = "Wheel"; textSize = 12.5f; setTextColor(Color.parseColor("#EADDFF")); gravity = Gravity.CENTER })
             setOnClickListener { showColorWheelDialog(forText = false) }
@@ -804,7 +904,7 @@ class ClockStudioActivity : AppCompatActivity() {
 
         colorContainer.addView(MaterialCardView(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(48), dp(36)).apply { marginEnd = dp(10) }
-            radius = dp(18).toFloat(); setCardBackgroundColor(Color.parseColor("#2B2930"))
+            radius = dp(12).toFloat(); setCardBackgroundColor(Color.parseColor("#2B2930"))
             strokeWidth = dp(if (config.autoColor) 3 else 1)
             strokeColor = Color.parseColor(if (config.autoColor) "#D0BCFF" else "#49454F")
             addView(TextView(context).apply { text = "Auto"; textSize = 12.5f; setTextColor(Color.WHITE); gravity = Gravity.CENTER })
@@ -815,7 +915,7 @@ class ClockStudioActivity : AppCompatActivity() {
             val selected = !config.autoColor && config.colorInt == colorVal
             colorContainer.addView(MaterialCardView(this).apply {
                 layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(10) }
-                radius = dp(18).toFloat(); setCardBackgroundColor(colorVal)
+                radius = dp(12).toFloat(); setCardBackgroundColor(colorVal)
                 strokeWidth = dp(if (selected) 3 else 1)
                 strokeColor = Color.parseColor(if (selected) "#D0BCFF" else "#49454F")
                 setOnClickListener { config = config.copy(autoColor = false, colorInt = colorVal); buildColorSwatches(); updatePreview() }

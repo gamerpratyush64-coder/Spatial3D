@@ -45,6 +45,7 @@ class SpatialWallpaperService : WallpaperService() {
         private var isTransitionBoosting = false
         private var isGlPaused = false
         private var snappyGyro = true
+        private var gyroEnabled = true
 
         private var pendingUnlockAnim = false
         private var unlockTimestampMs = 0L
@@ -235,6 +236,7 @@ class SpatialWallpaperService : WallpaperService() {
                 renderer.antiShimmerEnabled = antiShimmer
                 renderer.liteMaskRam = liteMask
                 snappyGyro = prefs.getBoolean("snappy_gyro", true)
+                gyroEnabled = prefs.getBoolean("gyro_enabled", true)
                 renderer.clockConfig = ClockConfig.load(applicationContext)
                 renderer.transitionConfig = TransitionConfig.load(applicationContext)
 
@@ -278,7 +280,13 @@ class SpatialWallpaperService : WallpaperService() {
                 }
 
                 hasBaseline = false
-                rotationSensor?.let { sensorManager.registerListener(this, it, if (snappyGyro) 10_000 else SensorManager.SENSOR_DELAY_GAME) }
+                if (gyroEnabled) {
+                    rotationSensor?.let { sensorManager.registerListener(this, it, if (snappyGyro) 10_000 else SensorManager.SENSOR_DELAY_GAME) }
+                } else {
+                    sensorManager.unregisterListener(this)
+                    smoothX = 0f; smoothY = 0f; lastRenderedX = 0f; lastRenderedY = 0f
+                    renderer.tiltX = 0f; renderer.tiltY = 0f
+                }
                 renderer.resumeVideo()
                 if (isGlPaused) {
                     isGlPaused = false

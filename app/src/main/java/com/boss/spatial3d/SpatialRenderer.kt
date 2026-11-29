@@ -244,12 +244,50 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
                 vec3 lCol = (sampleLock(clamp(vScreenUV + vec2(b, 0.0), 0.001, 0.999)) + sampleLock(clamp(vScreenUV - vec2(b, 0.0), 0.001, 0.999))) * 0.5;
                 vec3 hCol = (sampleHome(clamp(vScreenUV + vec2(b, 0.0), 0.001, 0.999)) + sampleHome(clamp(vScreenUV - vec2(b, 0.0), 0.001, 0.999))) * 0.5;
                 finalColor = mix(lCol, hCol, t);
-            } else {
+            } else if (uTransMode < 5.5) {
                 float dx = abs(vScreenUV.x - 0.5);
                 float split = t * 0.55;
                 float mask = smoothstep(split - 0.04, split + 0.04, dx);
                 vec2 shiftedLockUV = vec2(vScreenUV.x < 0.5 ? vScreenUV.x + split : vScreenUV.x - split, vScreenUV.y);
                 finalColor = mix(sampleHome(vScreenUV), sampleLock(clamp(shiftedLockUV, 0.001, 0.999)), mask);
+            } else if (uTransMode < 6.5) {
+                // Mode 6: 3D Flip (perspective horizontal card-flip)
+                float angle = t * 3.14159;
+                float c = abs(cos(angle));
+                float persp = max(0.06, c);
+                vec2 flipUV = vec2((vScreenUV.x - 0.5) / persp + 0.5, (vScreenUV.y - 0.5) / (0.85 + 0.15 * persp) + 0.5);
+                if (flipUV.x < 0.0 || flipUV.x > 1.0 || flipUV.y < 0.0 || flipUV.y > 1.0) {
+                    finalColor = vec3(0.03);
+                } else {
+                    float shade = 0.55 + 0.45 * persp;
+                    finalColor = (t < 0.5 ? sampleLock(flipUV) : sampleHome(flipUV)) * shade;
+                }
+            } else if (uTransMode < 7.5) {
+                // Mode 7: Vortex Twist
+                vec2 p = vScreenUV - 0.5;
+                float r = length(p);
+                float twist = sin(t * 3.14159) * 3.2 * (1.0 - smoothstep(0.0, 0.85, r));
+                float s = sin(twist); float co = cos(twist);
+                vec2 rotUV = vec2(p.x * co - p.y * s, p.x * s + p.y * co) + 0.5;
+                vec2 cUV = clamp(rotUV, 0.001, 0.999);
+                finalColor = mix(sampleLock(cUV), sampleHome(cUV), t);
+            } else if (uTransMode < 8.5) {
+                // Mode 8: Pixel Dissolve
+                float blocks = mix(180.0, 18.0, sin(t * 3.14159));
+                vec2 pUV = floor(vScreenUV * blocks) / blocks;
+                vec2 cUV = clamp(pUV, 0.001, 0.999);
+                finalColor = mix(sampleLock(cUV), sampleHome(cUV), t);
+            } else {
+                // Mode 9: Glitch RGB Split
+                float amp = sin(t * 3.14159) * 0.045;
+                float band = sin(vScreenUV.y * 42.0 + t * 18.0);
+                float shift = amp * band;
+                vec2 uvR = clamp(vScreenUV + vec2(shift, 0.0), 0.001, 0.999);
+                vec2 uvG = clamp(vScreenUV, 0.001, 0.999);
+                vec2 uvB = clamp(vScreenUV - vec2(shift, 0.0), 0.001, 0.999);
+                vec3 lRgb = vec3(sampleLock(uvR).r, sampleLock(uvG).g, sampleLock(uvB).b);
+                vec3 hRgb = vec3(sampleHome(uvR).r, sampleHome(uvG).g, sampleHome(uvB).b);
+                finalColor = mix(lRgb, hRgb, t);
             }
 
             gl_FragColor = vec4(finalColor, 1.0);
