@@ -240,19 +240,14 @@ class MaskEditorView @JvmOverloads constructor(
             canvas.translate(baseRect.left, baseRect.top)
             val bw = baseRect.width().toInt().coerceAtLeast(1)
             val bh = baseRect.height().toInt().coerceAtLeast(1)
-            if (clockPreviewConfig.behindSubject) {
-                ClockStyleRenderer.drawClock(canvas, bw, bh, clockPreviewConfig, context = context)
-                canvas.restore()
-                fgPreviewCutout?.let { canvas.drawBitmap(it, null, baseRect, null) }
-            } else {
-                canvas.restore()
-                fgPreviewCutout?.let { canvas.drawBitmap(it, null, baseRect, null) }
-                canvas.save()
-                canvas.clipRect(baseRect)
-                canvas.translate(baseRect.left, baseRect.top)
-                ClockStyleRenderer.drawClock(canvas, bw, bh, clockPreviewConfig, context = context)
-                canvas.restore()
-            }
+            try { ClockStyleRenderer.drawLayer(canvas, bw, bh, clockPreviewConfig, behindPass = true, context = context) } catch (_: Exception) {}
+            canvas.restore()
+            fgPreviewCutout?.let { canvas.drawBitmap(it, null, baseRect, null) }
+            canvas.save()
+            canvas.clipRect(baseRect)
+            canvas.translate(baseRect.left, baseRect.top)
+            try { ClockStyleRenderer.drawLayer(canvas, bw, bh, clockPreviewConfig, behindPass = false, context = context) } catch (_: Exception) {}
+            canvas.restore()
         } else {
             editMask?.let { canvas.drawBitmap(it, null, baseRect, null) }
             if (isDrawingPath) {

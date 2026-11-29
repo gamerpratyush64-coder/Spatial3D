@@ -32,7 +32,6 @@ class AodActivity : AppCompatActivity() {
     private val tickRunnable = object : Runnable {
         override fun run() {
             shiftCounter++
-            // OLED anti-burn-in pixel shift every 60 ticks
             if (aodConfig.panelMode == 0 && shiftCounter % 60 == 0) {
                 aodCanvasView.shiftX = Random.nextInt(-16, 17).toFloat()
                 aodCanvasView.shiftY = Random.nextInt(-16, 17).toFloat()
@@ -102,11 +101,9 @@ class AodActivity : AppCompatActivity() {
     private fun applyPanelBrightness() {
         val lp = window.attributes
         if (aodConfig.panelMode == 1) {
-            // LCD Mode: ultra-low hardware backlight (0.01 .. 0.12)
             val norm = (aodConfig.brightnessPct / 100f).coerceIn(0.01f, 1.0f)
             lp.screenBrightness = (0.01f + norm * 0.11f).coerceIn(0.01f, 0.12f)
         } else {
-            // OLED Mode: low-to-medium clean visibility
             val norm = (aodConfig.brightnessPct / 100f).coerceIn(0.02f, 1.0f)
             lp.screenBrightness = (0.04f + norm * 0.36f).coerceIn(0.04f, 0.40f)
         }
@@ -181,7 +178,6 @@ class AodActivity : AppCompatActivity() {
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            // True pure black base for OLED pixel-off & LCD minimal glow
             canvas.drawColor(Color.BLACK)
 
             val w = width
@@ -199,20 +195,14 @@ class AodActivity : AppCompatActivity() {
                 fgPaint.alpha = if (isLcd) 95 else 135
                 drawCenterCrop(canvas, bgBitmap!!, dst, bgPaint)
 
-                if (clockCfg.behindSubject) {
-                    ClockStyleRenderer.drawClock(canvas, w, h, clockCfg, context = context)
-                    fgBitmap?.let { drawCenterCrop(canvas, it, dst, fgPaint) }
-                } else {
-                    fgBitmap?.let { drawCenterCrop(canvas, it, dst, fgPaint) }
-                    ClockStyleRenderer.drawClock(canvas, w, h, clockCfg, context = context)
-                }
+                ClockStyleRenderer.drawLayer(canvas, w, h, clockCfg, behindPass = true, context = context)
+                fgBitmap?.let { drawCenterCrop(canvas, it, dst, fgPaint) }
+                ClockStyleRenderer.drawLayer(canvas, w, h, clockCfg, behindPass = false, context = context)
             } else {
-                // Clock Face Only AOD (pure black background)
                 ClockStyleRenderer.drawClock(canvas, w, h, clockCfg, context = context)
             }
             canvas.restore()
 
-            // Extra software dim veil for LCD ultra-low-brightness or dim OLED
             val dimAlpha = if (isLcd) {
                 ((100 - aodCfg.brightnessPct) * 1.45f).toInt().coerceIn(75, 195)
             } else {

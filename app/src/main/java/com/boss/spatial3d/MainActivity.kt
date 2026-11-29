@@ -264,10 +264,15 @@ class MainActivity : AppCompatActivity() {
 
         val infoText = TextView(this).apply {
             text = """
-                Spatial3D • Version 3.5
+                Spatial3D • Version 3.6
                 Engine: OpenGL ES 2.0 + ML Kit Subject Depth
 
-                ━━ v3.5 (Current) ━━
+                ━━ v3.6 (Current) ━━
+                • Added independent Text Depth Layer toggle (Behind Subject vs In Front)
+                • Upgraded OpenGL live wallpaper shader with dual behind/front overlay passes so Clock and Custom Text can sit on opposite sides of the 3D subject
+                • Synced split depth rendering across Clock Studio, Main Preview, and Full-Screen AOD
+
+                ━━ v3.5 ━━
                 • Fixed crash when opening Custom Text / soft keyboard with Gotham Inline clock active
                 • Added adjustPan keyboard handling so the preview stays clean while typing
                 • Added corner Info & Changelog tag (ⓘ v3.5)

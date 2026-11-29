@@ -59,6 +59,8 @@ class ClockStudioActivity : AppCompatActivity() {
     private lateinit var btnChipWeekday: MaterialButton
     private lateinit var btnDepthBehind: MaterialButton
     private lateinit var btnDepthFront: MaterialButton
+    private lateinit var btnTextDepthBehind: MaterialButton
+    private lateinit var btnTextDepthFront: MaterialButton
 
     private lateinit var btnDateTop: MaterialButton
     private lateinit var btnDateBottom: MaterialButton
@@ -148,6 +150,8 @@ class ClockStudioActivity : AppCompatActivity() {
         btnChipWeekday = findViewById(R.id.btnChipWeekday)
         btnDepthBehind = findViewById(R.id.btnDepthBehind)
         btnDepthFront = findViewById(R.id.btnDepthFront)
+        btnTextDepthBehind = findViewById(R.id.btnTextDepthBehind)
+        btnTextDepthFront = findViewById(R.id.btnTextDepthFront)
 
         btnDateTop = findViewById(R.id.btnDateTop)
         btnDateBottom = findViewById(R.id.btnDateBottom)
@@ -275,6 +279,8 @@ class ClockStudioActivity : AppCompatActivity() {
 
         btnDepthBehind.setOnClickListener { config = config.copy(behindSubject = true); updateToggleButtons(); updatePreview() }
         btnDepthFront.setOnClickListener { config = config.copy(behindSubject = false); updateToggleButtons(); updatePreview() }
+        btnTextDepthBehind.setOnClickListener { config = config.copy(customTextBehind = true); updateToggleButtons(); updatePreview() }
+        btnTextDepthFront.setOnClickListener { config = config.copy(customTextBehind = false); updateToggleButtons(); updatePreview() }
 
         btnDateTop.setOnClickListener { config = config.copy(datePos = 0); updateToggleButtons(); updatePreview() }
         btnDateBottom.setOnClickListener { config = config.copy(datePos = 1); updateToggleButtons(); updatePreview() }
@@ -519,6 +525,8 @@ class ClockStudioActivity : AppCompatActivity() {
         btnChipWeekday.backgroundTintList = if (config.showWeekday) chipOn else off
         btnDepthBehind.backgroundTintList = if (config.behindSubject) pink else off
         btnDepthFront.backgroundTintList = if (!config.behindSubject) pink else off
+        btnTextDepthBehind.backgroundTintList = if (config.customTextBehind) pink else off
+        btnTextDepthFront.backgroundTintList = if (!config.customTextBehind) pink else off
         btnDateTop.backgroundTintList = if (config.datePos == 0) pink else off
         btnDateBottom.backgroundTintList = if (config.datePos == 1) pink else off
         btnDateOff.backgroundTintList = if (config.datePos == 2) pink else off

@@ -129,18 +129,13 @@ class ClockPreviewView @JvmOverloads constructor(
         val pw = phoneRect.width().toInt().coerceAtLeast(1)
         val ph = phoneRect.height().toInt().coerceAtLeast(1)
 
-        if (config.behindSubject) {
-            try { ClockStyleRenderer.drawClock(canvas, pw, ph, config, context = context) } catch (_: Exception) {}
-            canvas.restore()
-            fgCutout?.let { drawCenterCrop(canvas, it, phoneRect) }
-        } else {
-            canvas.restore()
-            fgCutout?.let { drawCenterCrop(canvas, it, phoneRect) }
-            canvas.save()
-            canvas.translate(phoneRect.left, phoneRect.top)
-            try { ClockStyleRenderer.drawClock(canvas, pw, ph, config, context = context) } catch (_: Exception) {}
-            canvas.restore()
-        }
+        try { ClockStyleRenderer.drawLayer(canvas, pw, ph, config, behindPass = true, context = context) } catch (_: Exception) {}
+        canvas.restore()
+        fgCutout?.let { drawCenterCrop(canvas, it, phoneRect) }
+        canvas.save()
+        canvas.translate(phoneRect.left, phoneRect.top)
+        try { ClockStyleRenderer.drawLayer(canvas, pw, ph, config, behindPass = false, context = context) } catch (_: Exception) {}
+        canvas.restore()
 
         if (isAdjusting) {
             val rect = if (activeTarget == ActiveTarget.TEXT && config.customText.isNotBlank()) getTextRect() else getClockRect()

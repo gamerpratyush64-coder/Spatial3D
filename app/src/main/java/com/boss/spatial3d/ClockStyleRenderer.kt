@@ -63,7 +63,8 @@ data class ClockConfig(
     val customTextSize: Float = 1.0f,
     val customTextX: Float = 0.50f,
     val customTextY: Float = 0.62f,
-    val customTextFontId: Int = 0
+    val customTextFontId: Int = 0,
+    val customTextBehind: Boolean = true
 ) {
     companion object {
         fun load(context: Context): ClockConfig {
@@ -92,7 +93,8 @@ data class ClockConfig(
                 customTextSize = p.getFloat("clock_custom_text_size", 1.0f),
                 customTextX = p.getFloat("clock_custom_text_x", 0.50f),
                 customTextY = p.getFloat("clock_custom_text_y", 0.62f),
-                customTextFontId = p.getInt("clock_custom_text_font", 0)
+                customTextFontId = p.getInt("clock_custom_text_font", 0),
+                customTextBehind = p.getBoolean("clock_text_behind", true)
             )
         }
 
@@ -122,6 +124,7 @@ data class ClockConfig(
                 .putFloat("clock_custom_text_x", c.customTextX)
                 .putFloat("clock_custom_text_y", c.customTextY)
                 .putInt("clock_custom_text_font", c.customTextFontId)
+                .putBoolean("clock_text_behind", c.customTextBehind)
                 .apply()
         }
     }
@@ -270,13 +273,30 @@ object ClockStyleRenderer {
         }
     }
 
+    fun drawLayer(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        config: ClockConfig,
+        behindPass: Boolean,
+        now: Date = Date(),
+        context: Context? = null
+    ) {
+        val wantClock = config.enabled && (config.behindSubject == behindPass)
+        val wantText = config.customText.isNotBlank() && (config.customTextBehind == behindPass)
+        if (!wantClock && !wantText) return
+        drawClock(canvas, width, height, config, now, context, drawClockPart = wantClock, drawTextPart = wantText)
+    }
+
     fun drawClock(
         canvas: Canvas,
         width: Int,
         height: Int,
         config: ClockConfig,
         now: Date = Date(),
-        context: Context? = null
+        context: Context? = null,
+        drawClockPart: Boolean = true,
+        drawTextPart: Boolean = true
     ) {
         if (width < 20 || height < 20) return
         val baseColor = if (config.autoColor) Color.parseColor("#F8FAFC") else config.colorInt
@@ -291,11 +311,11 @@ object ClockStyleRenderer {
 
         val typeface = resolveTypeface(config)
 
-        if (config.customText.isNotBlank()) {
+        if (drawTextPart && config.customText.isNotBlank()) {
             drawFluxCustomText(canvas, width, height, config, primaryColor)
         }
 
-        if (!config.enabled) return
+        if (!drawClockPart || !config.enabled) return
 
         val hh = SimpleDateFormat("HH", Locale.getDefault()).format(now)
         val mm = SimpleDateFormat("mm", Locale.getDefault()).format(now)

@@ -48,7 +48,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
 
     private var dualProgram = 0
     private var videoProgram = 0
-    private val textures = IntArray(4)       // 0=lockBg, 1=lockPhoto, 2=lockMask, 3=clock
+    private val textures = IntArray(5)       // 0=lockBg, 1=lockPhoto, 2=lockMask, 3=behindOverlay, 4=frontOverlay
     private val homeTextures = IntArray(3)   // 0=homeBg, 1=homePhoto, 2=homeMask
     private var hasLockTextures = false
     private var hasHomeTextures = false
@@ -94,6 +94,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         uniform sampler2D uLockPhoto;
         uniform sampler2D uLockMask;
         uniform sampler2D uClock;
+        uniform sampler2D uFrontOverlay;
         uniform sampler2D uHomeBg;
         uniform sampler2D uHomePhoto;
         uniform sampler2D uHomeMask;
@@ -124,21 +125,19 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             vec2 shadowUV = clamp(fgUV + uOffset * vec2(uIntensity * 0.14, uIntensity * 0.09), 0.001, 0.999);
 
             vec3 bgColor = texture2D(uLockBg, bgUV).rgb;
-            vec4 clockTex = texture2D(uClock, clockUV);
+            vec4 behindTex = texture2D(uClock, clockUV);
+            vec4 frontTex = texture2D(uFrontOverlay, clockUV);
             vec3 fgColor = texture2D(uLockPhoto, fgUV).rgb;
             float fgAlpha = smoothstep(0.08, 0.92, texture2D(uLockMask, fgUV).r);
             float shadowMask = texture2D(uLockMask, shadowUV).r;
 
-            float cAlpha = clockTex.a * uClockAlpha;
-            if (uClockBehind > 0.5) {
-                vec3 midLayer = bgColor * (1.0 - cAlpha) + clockTex.rgb * uClockAlpha;
-                vec3 shadedMid = mix(midLayer, midLayer * 0.88, shadowMask * (1.0 - fgAlpha) * 0.32);
-                return mix(shadedMid, fgColor, fgAlpha);
-            } else {
-                vec3 shadedBg = mix(bgColor, bgColor * 0.88, shadowMask * (1.0 - fgAlpha) * 0.32);
-                vec3 scene = mix(shadedBg, fgColor, fgAlpha);
-                return scene * (1.0 - cAlpha) + clockTex.rgb * uClockAlpha;
-            }
+            float bAlpha = behindTex.a * uClockAlpha;
+            vec3 midLayer = bgColor * (1.0 - bAlpha) + behindTex.rgb * uClockAlpha;
+            vec3 shadedMid = mix(midLayer, midLayer * 0.88, shadowMask * (1.0 - fgAlpha) * 0.32);
+            vec3 scene = mix(shadedMid, fgColor, fgAlpha);
+
+            float fAlpha = frontTex.a * uClockAlpha;
+            return scene * (1.0 - fAlpha) + frontTex.rgb * uClockAlpha;
         }
 
         vec3 sampleHome(vec2 screenUV) {
@@ -229,6 +228,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         precision mediump float;
         uniform samplerExternalOES uVideoBg;
         uniform sampler2D uClock;
+        uniform sampler2D uFrontOverlay;
         uniform vec2 uScale;
         uniform vec2 uOffset;
         uniform float uIntensity;
@@ -243,9 +243,12 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             vec2 clockUV = clamp(vScreenUV - uOffset * vec2(uIntensity * 0.16, uIntensity * 0.10), 0.001, 0.999);
 
             vec3 bgColor = texture2D(uVideoBg, vidUV).rgb;
-            vec4 clockTex = texture2D(uClock, clockUV);
-            float cAlpha = clockTex.a * uClockAlpha;
-            vec3 finalColor = bgColor * (1.0 - cAlpha) + clockTex.rgb * uClockAlpha;
+            vec4 behindTex = texture2D(uClock, clockUV);
+            vec4 frontTex = texture2D(uFrontOverlay, clockUV);
+            float bAlpha = behindTex.a * uClockAlpha;
+            vec3 midColor = bgColor * (1.0 - bAlpha) + behindTex.rgb * uClockAlpha;
+            float fAlpha = frontTex.a * uClockAlpha;
+            vec3 finalColor = midColor * (1.0 - fAlpha) + frontTex.rgb * uClockAlpha;
             gl_FragColor = vec4(finalColor, 1.0);
         }
     """.trimIndent()
@@ -254,7 +257,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         GLES20.glClearColor(0.05f, 0.06f, 0.08f, 1f)
         dualProgram = createProgram(vertexShaderCode, dualFragmentShader)
         videoProgram = createProgram(vertexShaderCode, videoFragmentShader)
-        GLES20.glGenTextures(4, textures, 0)
+        GLES20.glGenTextures(5, textures, 0)
         GLES20.glGenTextures(3, homeTextures, 0)
 
         val vTex = IntArray(1)
@@ -334,6 +337,9 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures[3])
             GLES20.glUniform1i(GLES20.glGetUniformLocation(videoProgram, "uClock"), 1)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures[4])
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(videoProgram, "uFrontOverlay"), 2)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
             return
         }
@@ -371,6 +377,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         bindTex(4, if (hasHomeTextures) homeTextures[0] else textures[0], "uHomeBg")
         bindTex(5, if (hasHomeTextures) homeTextures[1] else textures[1], "uHomePhoto")
         bindTex(6, if (hasHomeTextures) homeTextures[2] else textures[2], "uHomeMask")
+        bindTex(7, textures[4], "uFrontOverlay")
 
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
     }
@@ -409,10 +416,18 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
     private fun updateClockTexture() {
         val cw = 720
         val ch = (cw / screenRatio).toInt().coerceIn(720, 1680)
-        val bmp = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bmp); canvas.drawColor(Color.TRANSPARENT)
-        ClockStyleRenderer.drawClock(canvas, cw, ch, clockConfig, context = context)
-        uploadTexture(textures[3], bmp); bmp.recycle()
+
+        val behindBmp = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888)
+        val behindCanvas = Canvas(behindBmp); behindCanvas.drawColor(Color.TRANSPARENT)
+        ClockStyleRenderer.drawLayer(behindCanvas, cw, ch, clockConfig, behindPass = true, context = context)
+        uploadTexture(textures[3], behindBmp)
+        behindBmp.recycle()
+
+        val frontBmp = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888)
+        val frontCanvas = Canvas(frontBmp); frontCanvas.drawColor(Color.TRANSPARENT)
+        ClockStyleRenderer.drawLayer(frontCanvas, cw, ch, clockConfig, behindPass = false, context = context)
+        uploadTexture(textures[4], frontBmp)
+        frontBmp.recycle()
     }
 
     private fun loadTextures() {
