@@ -266,10 +266,14 @@ class MainActivity : AppCompatActivity() {
 
         val infoText = TextView(this).apply {
             text = """
-                Spatial3D • Version 3.8.1
+                Spatial3D • Version 3.8.2
                 Engine: OpenGL ES 2.0 + ML Kit Subject Depth
 
-                ━━ v3.8.1 (Current) ━━
+                ━━ v3.8.2 (Current) ━━
+                • Fixed background smudging/halo around subject edges (bg inpainting now composites strictly inside subject mask so real background is never touched)
+                • Fixed Lock → Home unlock transition lag with early keyguard unlock detection, temporary 60Hz transition boost, ease-out cubic motion, and cached overlays
+
+                ━━ v3.8.1 ━━
                 • Fixed split-second Lockscreen + Clock flash when backing out of apps to Homescreen
                 • Smart texture caching prevents reloading full-res PNGs on every return to Home
 

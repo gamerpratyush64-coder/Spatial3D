@@ -417,7 +417,7 @@ object DepthGenerator {
 
     private fun createInpaintedBackground(rawBitmap: Bitmap, maskBitmap: Bitmap): Bitmap {
         val w = rawBitmap.width; val h = rawBitmap.height
-        val scale = min(1f, 480f / max(w, h))
+        val scale = min(1f, 600f / max(w, h))
         val sw = max(1, (w * scale).toInt()); val sh = max(1, (h * scale).toInt()); val sn = sw * sh
         val smallPhoto = Bitmap.createScaledBitmap(rawBitmap, sw, sh, true)
         val smallMask = Bitmap.createScaledBitmap(maskBitmap, sw, sh, true)
@@ -426,12 +426,11 @@ object DepthGenerator {
         smallMask.getPixels(mPixels, 0, sw, 0, 0, sw, sh)
         smallPhoto.recycle(); smallMask.recycle()
 
-        // Wider 5px safety erosion removes dark/colored subject fringe so it never bleeds into bg.png
-        val rawKnown = BooleanArray(sn) { Color.red(mPixels[it]) < 16 }
-        val origKnown = erodeCircle(rawKnown, sw, sh, 5)
+        // 3px inward safety margin ONLY for color sampling so subject fringe doesn't bleed inward
+        val rawKnown = BooleanArray(sn) { Color.red(mPixels[it]) < 24 }
+        val origKnown = erodeCircle(rawKnown, sw, sh, 3)
         var known = origKnown.copyOf()
 
-        // Compute average of clean background border as safe fallback if any region is huge
         var bgR = 0.0; var bgG = 0.0; var bgB = 0.0; var bgCnt = 0
         for (i in 0 until sn) {
             if (origKnown[i]) {
@@ -452,8 +451,7 @@ object DepthGenerator {
         val nxOff = intArrayOf(-1, 1, 0, 0, -1, 1, -1, 1); val nyOff = intArrayOf(0, 0, -1, 1, -1, -1, 1, 1)
         val nWts = floatArrayOf(1f, 1f, 1f, 1f, 0.7f, 0.7f, 0.7f, 0.7f)
 
-        // Up to 220 passes guarantees 100% inward fill even on large close-up subjects
-        repeat(220) {
+        repeat(180) {
             val nextKnown = known.copyOf(); var remaining = 0
             for (y in 0 until sh) {
                 val row = y * sw
@@ -476,8 +474,7 @@ object DepthGenerator {
             known = nextKnown; if (remaining == 0) return@repeat
         }
 
-        // Smooth inside the filled hole so high-contrast edges don't form streaks
-        repeat(16) {
+        repeat(6) {
             for (y in 1 until sh - 1) {
                 val row = y * sw
                 for (x in 1 until sw - 1) {
@@ -492,40 +489,21 @@ object DepthGenerator {
             System.arraycopy(nr, 0, rBuf, 0, sn); System.arraycopy(ng, 0, gBuf, 0, sn); System.arraycopy(nb, 0, bBuf, 0, sn)
         }
 
-        // Build soft expanded blend mask matching !origKnown so subject rim is completely erased from bg.png
-        val holeAlpha = FloatArray(sn) { if (!origKnown[it]) 1f else 0f }
-        val tmpAlpha = FloatArray(sn)
-        repeat(3) {
-            for (y in 1 until sh - 1) {
-                val row = y * sw
-                for (x in 1 until sw - 1) {
-                    val i = row + x
-                    tmpAlpha[i] = (holeAlpha[i] * 2f + holeAlpha[i - 1] + holeAlpha[i + 1] + holeAlpha[i - sw] + holeAlpha[i + sw]) / 6f
-                }
-            }
-            System.arraycopy(tmpAlpha, 0, holeAlpha, 0, sn)
-        }
-        val blendSmallPixels = IntArray(sn) {
-            val v = (holeAlpha[it] * 255f).toInt().coerceIn(0, 255)
-            Color.rgb(v, v, v)
-        }
-        val blendSmall = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888).apply { setPixels(blendSmallPixels, 0, sw, 0, 0, sw, sh) }
-        val blendFull = Bitmap.createScaledBitmap(blendSmall, w, h, true); blendSmall.recycle()
-
         val filledPixels = IntArray(sn) { Color.rgb(rBuf[it].toInt().coerceIn(0, 255), gBuf[it].toInt().coerceIn(0, 255), bBuf[it].toInt().coerceIn(0, 255)) }
         val filledSmall = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888).apply { setPixels(filledPixels, 0, sw, 0, 0, sw, sh) }
         val filledFull = Bitmap.createScaledBitmap(filledSmall, w, h, true); filledSmall.recycle()
 
-        val n = w * h; val origPixels = IntArray(n); val fillFullPixels = IntArray(n); val blendFullPixels = IntArray(n)
+        // Composite STRICTLY inside fullMaskPixels so real background outside the subject is NEVER smudged
+        val n = w * h; val origPixels = IntArray(n); val fillFullPixels = IntArray(n); val fullMaskPixels = IntArray(n)
         rawBitmap.getPixels(origPixels, 0, w, 0, 0, w, h)
         filledFull.getPixels(fillFullPixels, 0, w, 0, 0, w, h)
-        blendFull.getPixels(blendFullPixels, 0, w, 0, 0, w, h)
-        filledFull.recycle(); blendFull.recycle()
+        maskBitmap.getPixels(fullMaskPixels, 0, w, 0, 0, w, h)
+        filledFull.recycle()
 
         for (i in 0 until n) {
-            val b = Color.red(blendFullPixels[i])
-            if (b > 2) {
-                val t = (b / 255f).coerceIn(0f, 1f)
+            val m = Color.red(fullMaskPixels[i])
+            if (m > 12) {
+                val t = ((m - 12) / 48f).coerceIn(0f, 1f)
                 val o = origPixels[i]; val f = fillFullPixels[i]
                 origPixels[i] = Color.rgb(
                     (Color.red(o) * (1f - t) + Color.red(f) * t).toInt(),

@@ -48,6 +48,8 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
     private var lastFrameMs = 0L
 
     var onRequestAnotherFrame: (() -> Unit)? = null
+    var onAnimatingChanged: ((animating: Boolean) -> Unit)? = null
+    private var wasAnimating = false
 
     private var singleProgram = 0
     private var dualProgram = 0
@@ -213,7 +215,8 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         }
 
         void main() {
-            float t = uTrans * uTrans * (3.0 - 2.0 * uTrans);
+            float inv = 1.0 - uTrans;
+            float t = 1.0 - inv * inv * inv;
             vec3 finalColor;
 
             if (uTransMode < 0.5) {
@@ -351,7 +354,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
 
         val cDiff = targetClockAlpha - clockAlpha
         val animatingClock = abs(cDiff) > 0.01f
-        clockAlpha = if (!animatingClock) targetClockAlpha else clockAlpha + cDiff * 0.22f
+        clockAlpha = if (!animatingClock) targetClockAlpha else clockAlpha + cDiff * 0.38f
 
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
         val effectiveZoom = (1.0f + intensity * 1.45f).coerceIn(1.02f, 1.09f)
@@ -430,7 +433,12 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         }
 
-        if (animatingTrans || animatingClock) {
+        val isAnimNow = animatingTrans || animatingClock
+        if (isAnimNow != wasAnimating) {
+            wasAnimating = isAnimNow
+            onAnimatingChanged?.invoke(isAnimNow)
+        }
+        if (isAnimNow) {
             onRequestAnotherFrame?.invoke()
         }
     }
