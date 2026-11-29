@@ -55,7 +55,7 @@ object DepthGenerator {
         withContext(Dispatchers.IO) {
             val rawBitmap = loadScaledBitmap(context, uri, maxDim = 2400)
             val (maskBitmap, usedFallback) = generateCrispMaskSafe(context, rawBitmap)
-            val bgBitmap = createInpaintedBackground(rawBitmap, maskBitmap)
+            val bgBitmap = createInpaintedBackground(context, rawBitmap, maskBitmap)
 
             val pfx = prefixFor(target)
             val pOut = File(context.filesDir, "${pfx}photo.png")
@@ -206,7 +206,7 @@ object DepthGenerator {
             val opts = BitmapFactory.Options().apply { inScaled = false; inPreferredConfig = Bitmap.Config.ARGB_8888 }
             val fullPhoto = BitmapFactory.decodeFile(photoFile.absolutePath, opts) ?: return@withContext null
             val fullMask = Bitmap.createScaledBitmap(editedMask, fullPhoto.width, fullPhoto.height, true)
-            val newBg = createInpaintedBackground(fullPhoto, fullMask)
+            val newBg = createInpaintedBackground(context, fullPhoto, fullMask)
 
             val dOut = File(context.filesDir, "${pfx}depth.png")
             val bOut = File(context.filesDir, "${pfx}bg.png")
@@ -229,6 +229,70 @@ object DepthGenerator {
             fullPhoto.recycle(); fullMask.recycle(); newBg.recycle()
             Pair(prevP, prevM)
         }
+
+
+    /**
+     * Re-runs AI auto-segmentation (RMBG-1.4 -> ML Kit) & AI Magic Eraser (MI-GAN -> PatchMatch)
+     * on the already-saved Lockscreen or Homescreen photo without needing to re-pick it.
+     */
+    suspend fun reprocessCurrentWithAi(context: Context, target: String = "lock"): Pair<Bitmap, Bitmap>? =
+        withContext(Dispatchers.IO) {
+            val pfx = prefixFor(target)
+            val photoFile = File(context.filesDir, "${pfx}photo.png")
+            if (!photoFile.exists()) return@withContext null
+
+            val opts = BitmapFactory.Options().apply { inScaled = false; inPreferredConfig = Bitmap.Config.ARGB_8888 }
+            val fullPhoto = BitmapFactory.decodeFile(photoFile.absolutePath, opts) ?: return@withContext null
+            val (maskBitmap, _) = generateCrispMaskSafe(context, fullPhoto)
+            val bgBitmap = createInpaintedBackground(context, fullPhoto, maskBitmap)
+
+            val dOut = File(context.filesDir, "${pfx}depth.png")
+            val bOut = File(context.filesDir, "${pfx}bg.png")
+            saveBitmap(maskBitmap, dOut)
+            saveBitmap(bgBitmap, bOut)
+
+            val activeId = context.getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
+                .getString("active_theme_id", null)
+            if (activeId != null) {
+                val themeDir = File(getRecentsRoot(context), activeId)
+                if (themeDir.exists()) {
+                    val tPrefix = if (target == "home") "home_" else "lock_"
+                    dOut.copyTo(File(themeDir, "${tPrefix}depth.png"), overwrite = true)
+                    bOut.copyTo(File(themeDir, "${tPrefix}bg.png"), overwrite = true)
+                }
+            }
+
+            val prevP = makePreviewCopy(fullPhoto)
+            val prevM = makePreviewCopy(maskBitmap)
+            fullPhoto.recycle(); maskBitmap.recycle(); bgBitmap.recycle()
+            Pair(prevP, prevM)
+        }
+
+    /**
+     * Runs neural AI segmentation (RMBG-1.4 -> ML Kit) on a cropped Magic Circle region
+     * so circling any object snaps tightly to the real AI silhouette instead of acting like a plain lasso.
+     */
+    suspend fun magicCircleAiSegment(
+        context: Context,
+        photo: Bitmap,
+        bounds: android.graphics.RectF
+    ): Pair<Bitmap, android.graphics.Rect>? = withContext(Dispatchers.IO) {
+        val pw = photo.width; val ph = photo.height
+        val padX = max(24, (bounds.width() * 0.35f).toInt())
+        val padY = max(24, (bounds.height() * 0.35f).toInt())
+        val x0 = max(0, bounds.left.toInt() - padX)
+        val y0 = max(0, bounds.top.toInt() - padY)
+        val x1 = min(pw, bounds.right.toInt() + padX)
+        val y1 = min(ph, bounds.bottom.toInt() + padY)
+        val cw = x1 - x0; val ch = y1 - y0
+        if (cw < 16 || ch < 16) return@withContext null
+
+        val crop = Bitmap.createBitmap(photo, x0, y0, cw, ch)
+        val aiMask = OnnxAiEngine.segmentWithRmbg(context, crop) ?: runMlKitOnce(crop)
+        crop.recycle()
+        if (aiMask == null) return@withContext null
+        Pair(aiMask, android.graphics.Rect(x0, y0, x1, y1))
+    }
 
     private fun getRecentsRoot(context: Context): File = File(context.filesDir, "recents").apply { mkdirs() }
 
@@ -294,7 +358,15 @@ object DepthGenerator {
     // 2) Retries up to 3 times if model is finishing download
     // 3) If offline or non-GMS, runs on-device Border-Contrast Saliency Segmentation (never a dumb green oval!)
     private suspend fun generateCrispMaskSafe(context: Context, bitmap: Bitmap): Pair<Bitmap, Boolean> {
-        // Trigger module check/install proactively
+        // Priority 1: BRIA RMBG-1.4 Pro Neural AI (same model behind top online background removers)
+        if (OnnxAiEngine.isRmbgReady(context)) {
+            val rmbgMask = OnnxAiEngine.segmentWithRmbg(context, bitmap)
+            if (rmbgMask != null) {
+                return Pair(rmbgMask, false)
+            }
+        }
+
+        // Priority 2: Google ML Kit Subject Segmentation (auto-installs via Play Services)
         ensureAiModelInstalled(context)
 
         for (attempt in 0 until 3) {
@@ -526,7 +598,13 @@ object DepthGenerator {
         return BooleanArray(src.size) { !dilatedInv[it] }
     }
 
-    private fun createInpaintedBackground(rawBitmap: Bitmap, maskBitmap: Bitmap): Bitmap {
+    private fun createInpaintedBackground(context: Context, rawBitmap: Bitmap, maskBitmap: Bitmap): Bitmap {
+        // Priority 1: MI-GAN Generative Neural AI Magic Eraser (Picsart AI Research ONNX)
+        if (OnnxAiEngine.isMiganReady(context)) {
+            val aiBg = OnnxAiEngine.inpaintWithMigan(context, rawBitmap, maskBitmap)
+            if (aiBg != null) return aiBg
+        }
+
         val w = rawBitmap.width; val h = rawBitmap.height
         val scale = min(1f, 380f / max(w, h))
         val sw = max(16, (w * scale).toInt()); val sh = max(16, (h * scale).toInt()); val sn = sw * sh

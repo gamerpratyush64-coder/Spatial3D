@@ -99,6 +99,25 @@ class MaskEditorActivity : AppCompatActivity() {
                 finish()
                 return@launch
             }
+            maskEditorView.onMagicCircleAiRequest = { photo, bounds, regionMask, eraseMode ->
+                progressBar.visibility = View.VISIBLE
+                lifecycleScope.launch {
+                    try {
+                        val aiRes = DepthGenerator.magicCircleAiSegment(this@MaskEditorActivity, photo, bounds)
+                        maskEditorView.applyAiMagicCircleResult(
+                            bounds = bounds,
+                            regionMask = regionMask,
+                            aiCropMask = aiRes?.first,
+                            cropRect = aiRes?.second,
+                            eraseMode = eraseMode
+                        )
+                    } catch (_: Exception) {
+                        maskEditorView.applyAiMagicCircleResult(bounds, regionMask, null, null, eraseMode)
+                    } finally {
+                        progressBar.visibility = View.GONE
+                    }
+                }
+            }
             maskEditorView.setImageAndMask(active.first, active.second)
             maskEditorView.editMode = true
             maskEditorView.toolMode = MaskEditorView.ToolMode.SMART_AUTO

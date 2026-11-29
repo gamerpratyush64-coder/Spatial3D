@@ -267,10 +267,16 @@ class MainActivity : AppCompatActivity() {
 
         val infoText = TextView(this).apply {
             text = """
-                Spatial3D • Version 4.0
-                Engine: OpenGL ES 2.0 + ML Kit Subject Depth
+                Spatial3D • Version 4.1
+                Engine: OpenGL ES 2.0 + ONNX Neural AI (RMBG-1.4 & MI-GAN)
 
-                ━━ v4.0 (Current) ━━
+                ━━ v4.1 (Current) ━━
+                • Added on-device BRIA RMBG-1.4 neural segmentation (44 MB one-time download) — web-grade accuracy on white-on-white cars, hair, and artwork with zero gaps
+                • Added on-device MI-GAN AI Magic Eraser (28 MB one-time download) — generative neural background reconstruction behind 3D subjects
+                • Fixed Magic Circle acting like a simple lasso: now runs RMBG-1.4 / ML Kit AI on the circled crop, plus a rebuilt Sobel Edge-Barrier fallback
+                • Added 🧠 AI & Engine Model Manager with live download progress and 1-tap Re-Run Pro AI on existing wallpapers
+
+                ━━ v4.0 ━━
                 • Fixed auto-selection on other phones/OS: added ML Kit auto-download manifest + ModuleInstallClient + smart Border-Contrast Saliency fallback (replaces green oval)
                 • Fixed Magic Circle mesh/pinhole gaps with morphological closing & interior hole flood-fill + fixed Mask Editor button text wrapping
                 • Fixed gyroscope delay with 100Hz sensor sampling, snappy 0.34f tracking, and Snappy Gyro toggle in ⚙ Engine
@@ -368,6 +374,142 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
+
+    private fun showAiModelsDialog() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(14), dp(20), dp(10))
+        }
+
+        val tvStatus = TextView(this).apply {
+            textSize = 12.5f
+            setTextColor(Color.parseColor("#E6E1E5"))
+            setLineSpacing(4f, 1.15f)
+        }
+        val progBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(10)).apply {
+                topMargin = dp(12); bottomMargin = dp(6)
+            }
+            max = 100
+            visibility = View.GONE
+        }
+        val tvProg = TextView(this).apply {
+            textSize = 11.5f
+            setTextColor(Color.parseColor("#D0BCFF"))
+            visibility = View.GONE
+        }
+
+        val btnDownloadAll = MaterialButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46)).apply { topMargin = dp(10) }
+            text = "⬇ Download Pro AI Pack (~72 MB)"
+            textSize = 12.5f
+            cornerRadius = dp(23)
+            backgroundTintList = ColorStateList.valueOf(Color.parseColor("#D0BCFF"))
+            setTextColor(Color.parseColor("#381E72"))
+        }
+
+        val btnReprocess = MaterialButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(8) }
+            text = "✨ Re-Run Pro AI on Current Wallpapers"
+            textSize = 12f
+            cornerRadius = dp(22)
+            backgroundTintList = ColorStateList.valueOf(Color.parseColor("#2B2930"))
+            setTextColor(Color.parseColor("#E6E1E5"))
+        }
+
+        fun refreshStatus() {
+            val r = OnnxAiEngine.isRmbgReady(this)
+            val m = OnnxAiEngine.isMiganReady(this)
+            tvStatus.text = """
+                On-Device Neural AI Engine (100% Offline After Download):
+
+                • BRIA RMBG-1.4 Auto-Cutout (44 MB): ${if (r) "INSTALLED ✓" else "Not Downloaded"}
+                  Web-grade segmentation for cars, hair, white-on-white & AI Magic Circle.
+
+                • MI-GAN AI Magic Eraser (28 MB): ${if (m) "INSTALLED ✓" else "Not Downloaded"}
+                  Generative neural inpainting behind 3D subjects (zero blur).
+            """.trimIndent()
+            btnDownloadAll.text = if (r && m) "✓ All Pro AI Models Installed" else "⬇ Download Pro AI Pack (~72 MB)"
+            btnDownloadAll.isEnabled = !(r && m)
+            btnReprocess.isEnabled = (r || m) && DepthGenerator.hasAnyWallpaper(this)
+        }
+
+        refreshStatus()
+        root.addView(tvStatus)
+        root.addView(progBar)
+        root.addView(tvProg)
+        root.addView(btnDownloadAll)
+        root.addView(btnReprocess)
+
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("Pro AI Models (ONNX)")
+            .setView(root)
+            .setNegativeButton("Close", null)
+            .setNeutralButton("Delete Models") { _, _ ->
+                OnnxAiEngine.deleteModels(this)
+                Toast.makeText(this, "AI models deleted (72 MB freed)", Toast.LENGTH_SHORT).show()
+            }
+            .create()
+
+        btnDownloadAll.setOnClickListener {
+            btnDownloadAll.isEnabled = false
+            btnReprocess.isEnabled = false
+            progBar.visibility = View.VISIBLE
+            tvProg.visibility = View.VISIBLE
+            lifecycleScope.launch {
+                try {
+                    if (!OnnxAiEngine.isRmbgReady(this@MainActivity)) {
+                        tvProg.text = "Downloading RMBG-1.4 Auto-Cutout (44 MB)..."
+                        OnnxAiEngine.downloadRmbg(this@MainActivity) { pct ->
+                            runOnUiThread {
+                                progBar.progress = pct
+                                tvProg.text = "Downloading RMBG-1.4 Auto-Cutout: $pct%"
+                            }
+                        }
+                    }
+                    if (!OnnxAiEngine.isMiganReady(this@MainActivity)) {
+                        tvProg.text = "Downloading MI-GAN AI Magic Eraser (28 MB)..."
+                        OnnxAiEngine.downloadMigan(this@MainActivity) { pct ->
+                            runOnUiThread {
+                                progBar.progress = pct
+                                tvProg.text = "Downloading MI-GAN AI Magic Eraser: $pct%"
+                            }
+                        }
+                    }
+                    tvProg.text = "Pro AI Ready! Tap 'Re-Run Pro AI' or pick any photo."
+                    Toast.makeText(this@MainActivity, "RMBG-1.4 & MI-GAN AI Installed!", Toast.LENGTH_LONG).show()
+                } catch (e: Exception) {
+                    tvProg.text = "Download failed: ${e.message}"
+                    Toast.makeText(this@MainActivity, "Download error: ${e.message}", Toast.LENGTH_LONG).show()
+                } finally {
+                    progBar.visibility = View.GONE
+                    refreshStatus()
+                }
+            }
+        }
+
+        btnReprocess.setOnClickListener {
+            dlg.dismiss()
+            lockProgress.visibility = View.VISIBLE
+            homeProgress.visibility = View.VISIBLE
+            lifecycleScope.launch {
+                try {
+                    DepthGenerator.reprocessCurrentWithAi(this@MainActivity, "lock")
+                    DepthGenerator.reprocessCurrentWithAi(this@MainActivity, "home")
+                    loadBothPreviews()
+                    Toast.makeText(this@MainActivity, "Re-processed with RMBG-1.4 + MI-GAN AI!", Toast.LENGTH_LONG).show()
+                } catch (e: Exception) {
+                    Toast.makeText(this@MainActivity, "AI Error: ${e.message}", Toast.LENGTH_LONG).show()
+                } finally {
+                    lockProgress.visibility = View.GONE
+                    homeProgress.visibility = View.GONE
+                }
+            }
+        }
+
+        dlg.show()
+    }
+
     private fun showEngineSettingsDialog() {
         val prefs = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
         var renderMode = prefs.getInt("render_mode", 0)
@@ -443,8 +585,21 @@ class MainActivity : AppCompatActivity() {
         btnContinuous.setOnClickListener { renderMode = 1; syncModeBtns() }
         syncModeBtns()
 
+        val rmbgOk = OnnxAiEngine.isRmbgReady(this)
+        val miganOk = OnnxAiEngine.isMiganReady(this)
+        val btnAiModels = MaterialButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46)).apply { topMargin = dp(12) }
+            text = if (rmbgOk && miganOk) "🧠 Pro AI Models: Installed ✓ (Manage)" else "⬇ Download Pro AI Models (RMBG-1.4 + MI-GAN)"
+            textSize = 12f
+            cornerRadius = dp(23)
+            backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (rmbgOk && miganOk) "#1E3A2F" else "#381E72"))
+            setTextColor(Color.parseColor(if (rmbgOk && miganOk) "#A6F7C5" else "#EADDFF"))
+            setOnClickListener { showAiModelsDialog() }
+        }
+        root.addView(btnAiModels)
+
         AlertDialog.Builder(this)
-            .setTitle("Engine & Render Settings")
+            .setTitle("AI & Engine Settings")
             .setView(root)
             .setPositiveButton("Save Settings") { _, _ ->
                 prefs.edit()
