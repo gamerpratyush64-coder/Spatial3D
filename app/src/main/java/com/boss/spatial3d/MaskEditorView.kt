@@ -373,7 +373,7 @@ class MaskEditorView @JvmOverloads constructor(
         return super.onTouchEvent(event)
     }
 
-    // Magic Circle Snap: circles an object and snaps cleanly to its connected silhouette
+    // Magic Circle Snap (v4.0): zero-mesh solid silhouette snap with morphological closing & interior hole-fill
     private fun applyMagicCircleSnap(mask: Bitmap, bounds: RectF) {
         val photo = smallPhoto ?: return
         val mw = mask.width; val mh = mask.height
@@ -381,13 +381,13 @@ class MaskEditorView @JvmOverloads constructor(
         val regionBmp = Bitmap.createBitmap(mw, mh, Bitmap.Config.ARGB_8888)
         Canvas(regionBmp).drawPath(maskPath, lassoSolidPaint)
 
-        val pad = 6
+        val pad = 8
         val x0 = max(0, bounds.left.roundToInt() - pad)
         val y0 = max(0, bounds.top.roundToInt() - pad)
         val x1 = min(mw - 1, bounds.right.roundToInt() + pad)
         val y1 = min(mh - 1, bounds.bottom.roundToInt() + pad)
         val bw = x1 - x0 + 1; val bh = y1 - y0 + 1
-        if (bw <= 4 || bh <= 4) { regionBmp.recycle(); return }
+        if (bw <= 6 || bh <= 6) { regionBmp.recycle(); return }
 
         val n = bw * bh
         val pPixels = IntArray(n); val rPixels = IntArray(n); val mPixels = IntArray(n)
@@ -401,7 +401,7 @@ class MaskEditorView @JvmOverloads constructor(
         val fgSamples = ArrayList<Int>()
 
         val cx = bw / 2; val cy = bh / 2
-        val coreRx = max(2, bw / 5); val coreRy = max(2, bh / 5)
+        val coreRx = max(3, bw / 4); val coreRy = max(3, bh / 4)
 
         for (y in 0 until bh step 2) {
             val row = y * bw
@@ -416,8 +416,8 @@ class MaskEditorView @JvmOverloads constructor(
         }
         if (bgSamples.isEmpty() || fgSamples.isEmpty()) return
 
-        val bgSub = bgSamples.filterIndexed { i, _ -> i % max(1, bgSamples.size / 28) == 0 }
-        val fgSub = fgSamples.filterIndexed { i, _ -> i % max(1, fgSamples.size / 28) == 0 }
+        val bgSub = bgSamples.filterIndexed { i, _ -> i % max(1, bgSamples.size / 32) == 0 }
+        val fgSub = fgSamples.filterIndexed { i, _ -> i % max(1, fgSamples.size / 32) == 0 }
 
         fun minDist(c: Int, pal: List<Int>): Int {
             val r = Color.red(c); val g = Color.green(c); val b = Color.blue(c)
@@ -436,11 +436,38 @@ class MaskEditorView @JvmOverloads constructor(
             if (inRegion[i]) {
                 val dFg = minDist(pPixels[i], fgSub)
                 val dBg = minDist(pPixels[i], bgSub)
-                rawFg[i] = dFg <= dBg * 1.12f
+                rawFg[i] = dFg <= dBg * 1.25f
             }
         }
 
-        // Connected-component snap from center core so stray background specks are dropped
+        // Step 1: Morphological closing (dilate r=3 -> erode r=3) bridges tiny mesh gaps before BFS
+        fun dilateBox(src: BooleanArray, rad: Int): BooleanArray {
+            val out = src.copyOf()
+            for (y in 0 until bh) {
+                val row = y * bw
+                for (x in 0 until bw) {
+                    if (!src[row + x]) continue
+                    val yA = max(0, y - rad); val yB = min(bh - 1, y + rad)
+                    val xA = max(0, x - rad); val xB = min(bw - 1, x + rad)
+                    for (ny in yA..yB) {
+                        val nr = ny * bw
+                        for (nx in xA..xB) out[nr + nx] = true
+                    }
+                }
+            }
+            return out
+        }
+
+        fun erodeBox(src: BooleanArray, rad: Int): BooleanArray {
+            val inv = BooleanArray(n) { !src[it] }
+            val dilInv = dilateBox(inv, rad)
+            return BooleanArray(n) { !dilInv[it] }
+        }
+
+        val bridged = erodeBox(dilateBox(rawFg, 3), 3)
+        for (i in 0 until n) if (!inRegion[i]) bridged[i] = false
+
+        // Step 2: Connected-component snap from center core so stray background specks are dropped
         val snapped = BooleanArray(n)
         val queue = IntArray(n)
         var head = 0; var tail = 0
@@ -448,21 +475,36 @@ class MaskEditorView @JvmOverloads constructor(
             val row = y * bw
             for (x in max(0, cx - coreRx)..min(bw - 1, cx + coreRx)) {
                 val idx = row + x
-                if (rawFg[idx] && !snapped[idx]) { snapped[idx] = true; queue[tail++] = idx }
+                if (bridged[idx] && !snapped[idx]) { snapped[idx] = true; queue[tail++] = idx }
             }
         }
         while (head < tail) {
             val cur = queue[head++]
             val x = cur % bw; val y = cur / bw
-            if (x > 0 && rawFg[cur - 1] && !snapped[cur - 1]) { snapped[cur - 1] = true; queue[tail++] = cur - 1 }
-            if (x + 1 < bw && rawFg[cur + 1] && !snapped[cur + 1]) { snapped[cur + 1] = true; queue[tail++] = cur + 1 }
-            if (y > 0 && rawFg[cur - bw] && !snapped[cur - bw]) { snapped[cur - bw] = true; queue[tail++] = cur - bw }
-            if (y + 1 < bh && rawFg[cur + bw] && !snapped[cur + bw]) { snapped[cur + bw] = true; queue[tail++] = cur + bw }
+            if (x > 0 && bridged[cur - 1] && !snapped[cur - 1]) { snapped[cur - 1] = true; queue[tail++] = cur - 1 }
+            if (x + 1 < bw && bridged[cur + 1] && !snapped[cur + 1]) { snapped[cur + 1] = true; queue[tail++] = cur + 1 }
+            if (y > 0 && bridged[cur - bw] && !snapped[cur - bw]) { snapped[cur - bw] = true; queue[tail++] = cur - bw }
+            if (y + 1 < bh && bridged[cur + bw] && !snapped[cur + bw]) { snapped[cur + bw] = true; queue[tail++] = cur + bw }
+        }
+
+        // Step 3: Exterior flood-fill to completely fill ALL interior mesh pinholes/gaps!
+        val exterior = BooleanArray(n)
+        head = 0; tail = 0
+        fun enqExt(idx: Int) { if (!snapped[idx] && !exterior[idx]) { exterior[idx] = true; queue[tail++] = idx } }
+        for (x in 0 until bw) { enqExt(x); enqExt((bh - 1) * bw + x) }
+        for (y in 0 until bh) { enqExt(y * bw); enqExt(y * bw + (bw - 1)) }
+        while (head < tail) {
+            val cur = queue[head++]
+            val x = cur % bw; val y = cur / bw
+            if (x > 0) enqExt(cur - 1)
+            if (x + 1 < bw) enqExt(cur + 1)
+            if (y > 0) enqExt(cur - bw)
+            if (y + 1 < bh) enqExt(cur + bw)
         }
 
         val targetColor = if (editAction == EditAction.ERASE) Color.TRANSPARENT else overlayColor
         for (i in 0 until n) {
-            if (snapped[i]) mPixels[i] = targetColor
+            if (!exterior[i]) mPixels[i] = targetColor
         }
         mask.setPixels(mPixels, 0, bw, x0, y0, bw, bh)
     }

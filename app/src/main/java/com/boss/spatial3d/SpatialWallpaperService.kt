@@ -44,6 +44,7 @@ class SpatialWallpaperService : WallpaperService() {
         private var isVisibleNow = false
         private var isTransitionBoosting = false
         private var isGlPaused = false
+        private var snappyGyro = true
 
         private var pendingUnlockAnim = false
         private var unlockTimestampMs = 0L
@@ -233,6 +234,7 @@ class SpatialWallpaperService : WallpaperService() {
                 renderer.useSeparateHome = prefs.getBoolean("use_separate_home", true)
                 renderer.antiShimmerEnabled = antiShimmer
                 renderer.liteMaskRam = liteMask
+                snappyGyro = prefs.getBoolean("snappy_gyro", true)
                 renderer.clockConfig = ClockConfig.load(applicationContext)
                 renderer.transitionConfig = TransitionConfig.load(applicationContext)
 
@@ -276,7 +278,7 @@ class SpatialWallpaperService : WallpaperService() {
                 }
 
                 hasBaseline = false
-                rotationSensor?.let { sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
+                rotationSensor?.let { sensorManager.registerListener(this, it, if (snappyGyro) 10_000 else SensorManager.SENSOR_DELAY_GAME) }
                 renderer.resumeVideo()
                 if (isGlPaused) {
                     isGlPaused = false
@@ -317,15 +319,16 @@ class SpatialWallpaperService : WallpaperService() {
             SensorManager.getOrientation(rotationMatrix, orientation)
             val pitch = orientation[1]; val roll = orientation[2]
             if (!hasBaseline) { basePitch = pitch; baseRoll = roll; hasBaseline = true }
-            basePitch += (pitch - basePitch) * 0.022f
-            baseRoll += (roll - baseRoll) * 0.022f
-            val targetX = ((roll - baseRoll) * 2.2f).coerceIn(-1f, 1f)
-            val targetY = ((pitch - basePitch) * 2.2f).coerceIn(-1f, 1f)
+            basePitch += (pitch - basePitch) * 0.008f
+            baseRoll += (roll - baseRoll) * 0.008f
+            val targetX = ((roll - baseRoll) * 2.35f).coerceIn(-1f, 1f)
+            val targetY = ((pitch - basePitch) * 2.35f).coerceIn(-1f, 1f)
 
-            smoothX += (targetX - smoothX) * 0.12f
-            smoothY += (targetY - smoothY) * 0.12f
+            val alpha = if (snappyGyro) 0.34f else 0.15f
+            smoothX += (targetX - smoothX) * alpha
+            smoothY += (targetY - smoothY) * alpha
 
-            val deadzone = if (renderer.antiShimmerEnabled) 0.0032f else 0.0005f
+            val deadzone = if (renderer.antiShimmerEnabled) 0.0014f else 0.0004f
             if (abs(smoothX - lastRenderedX) > deadzone || abs(smoothY - lastRenderedY) > deadzone) {
                 lastRenderedX = smoothX
                 lastRenderedY = smoothY

@@ -7,7 +7,10 @@ import android.graphics.Color
 import android.net.Uri
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
+import com.google.android.gms.common.moduleinstall.ModuleInstall
+import com.google.android.gms.common.moduleinstall.ModuleInstallRequest
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -31,6 +34,17 @@ object DepthGenerator {
 
     private fun prefixFor(target: String): String = if (target == "home") "home_" else ""
 
+
+    fun ensureAiModelInstalled(context: Context) {
+        try {
+            val options = SubjectSegmenterOptions.Builder().enableForegroundConfidenceMask().build()
+            val segmenter = SubjectSegmentation.getClient(options)
+            val request = ModuleInstallRequest.newBuilder().addApi(segmenter).build()
+            ModuleInstall.getClient(context).installModules(request)
+                .addOnCompleteListener { try { segmenter.close() } catch (_: Exception) {} }
+        } catch (_: Throwable) {}
+    }
+
     fun hasAnyWallpaper(context: Context): Boolean {
         return File(context.filesDir, "photo.png").exists() ||
             File(context.filesDir, "home_photo.png").exists() ||
@@ -40,7 +54,7 @@ object DepthGenerator {
     suspend fun processAndSave(context: Context, uri: Uri, target: String = "lock"): Triple<Bitmap, Bitmap, Boolean> =
         withContext(Dispatchers.IO) {
             val rawBitmap = loadScaledBitmap(context, uri, maxDim = 2400)
-            val (maskBitmap, usedFallback) = generateCrispMaskSafe(rawBitmap)
+            val (maskBitmap, usedFallback) = generateCrispMaskSafe(context, rawBitmap)
             val bgBitmap = createInpaintedBackground(rawBitmap, maskBitmap)
 
             val pfx = prefixFor(target)
@@ -275,8 +289,27 @@ object DepthGenerator {
         } else bmp
     }
 
-    // Safe ML Kit Segmentation: never crashes on first-time module download; falls back to clean center-saliency mask
-    private suspend fun generateCrispMaskSafe(bitmap: Bitmap): Pair<Bitmap, Boolean> =
+    // Universal ML Kit Subject Segmentation:
+    // 1) Requests Google Play Services dynamic module install if missing on other phones/OS
+    // 2) Retries up to 3 times if model is finishing download
+    // 3) If offline or non-GMS, runs on-device Border-Contrast Saliency Segmentation (never a dumb green oval!)
+    private suspend fun generateCrispMaskSafe(context: Context, bitmap: Bitmap): Pair<Bitmap, Boolean> {
+        // Trigger module check/install proactively
+        ensureAiModelInstalled(context)
+
+        for (attempt in 0 until 3) {
+            val mlResult = runMlKitOnce(bitmap)
+            if (mlResult != null) {
+                return Pair(mlResult, false)
+            }
+            if (attempt < 2) {
+                delay(2200L)
+            }
+        }
+        return Pair(createSmartSaliencyMask(bitmap), true)
+    }
+
+    private suspend fun runMlKitOnce(bitmap: Bitmap): Bitmap? =
         suspendCancellableCoroutine { cont ->
             val w = bitmap.width; val h = bitmap.height
             val mlScale = min(1f, 1024f / max(w, h))
@@ -292,14 +325,31 @@ object DepthGenerator {
                     .addOnSuccessListener { result ->
                         try {
                             val mask = result.foregroundConfidenceMask
+                            if (mask == null) {
+                                if (mlBitmap !== bitmap) mlBitmap.recycle()
+                                segmenter.close()
+                                if (cont.isActive) cont.resume(null)
+                                return@addOnSuccessListener
+                            }
                             val mn = mw * mh
                             val rawConf = FloatArray(mn); val strong = BooleanArray(mn); val weak = BooleanArray(mn)
-                            if (mask != null) {
-                                mask.rewind()
-                                for (i in 0 until mn) {
-                                    val c = mask.get(); rawConf[i] = c; strong[i] = c >= 0.45f; weak[i] = c >= 0.14f
-                                }
+                            mask.rewind()
+                            var fgCount = 0
+                            for (i in 0 until mn) {
+                                val c = mask.get()
+                                rawConf[i] = c
+                                strong[i] = c >= 0.45f
+                                weak[i] = c >= 0.14f
+                                if (strong[i]) fgCount++
                             }
+                            if (fgCount < mn / 200) {
+                                // Empty mask -> let smart saliency fallback handle it
+                                if (mlBitmap !== bitmap) mlBitmap.recycle()
+                                segmenter.close()
+                                if (cont.isActive) cont.resume(null)
+                                return@addOnSuccessListener
+                            }
+
                             val weakBridged = dilateCircle(weak, mw, mh, 3)
                             val connected = BooleanArray(mn); val queue = IntArray(mn)
                             var head = 0; var tail = 0
@@ -349,43 +399,104 @@ object DepthGenerator {
                             val crispMask = if (mw != w || mh != h) { val up = Bitmap.createScaledBitmap(smallMask, w, h, true); smallMask.recycle(); up } else smallMask
                             if (mlBitmap !== bitmap) mlBitmap.recycle()
                             segmenter.close()
-                            if (cont.isActive) cont.resume(Pair(crispMask, false))
+                            if (cont.isActive) cont.resume(crispMask)
                         } catch (_: Throwable) {
                             if (mlBitmap !== bitmap) mlBitmap.recycle()
                             segmenter.close()
-                            if (cont.isActive) cont.resume(Pair(createFallbackCenterMask(w, h), true))
+                            if (cont.isActive) cont.resume(null)
                         }
                     }
                     .addOnFailureListener {
                         if (mlBitmap !== bitmap) mlBitmap.recycle()
                         segmenter.close()
-                        if (cont.isActive) cont.resume(Pair(createFallbackCenterMask(w, h), true))
+                        if (cont.isActive) cont.resume(null)
                     }
             } catch (_: Throwable) {
                 if (mlBitmap !== bitmap) mlBitmap.recycle()
-                if (cont.isActive) cont.resume(Pair(createFallbackCenterMask(w, h), true))
+                if (cont.isActive) cont.resume(null)
             }
         }
 
-    // Clean soft lower-center subject fallback mask when ML Kit is downloading its model on first launch
-    private fun createFallbackCenterMask(w: Int, h: Int): Bitmap {
-        val sw = min(360, w); val sh = max(1, (h.toFloat() / w * sw).toInt())
-        val pixels = IntArray(sw * sh)
-        val cx = sw * 0.5f; val cy = sh * 0.68f
-        val rx = sw * 0.34f; val ry = sh * 0.34f
+    // On-Device Border-Contrast Saliency Auto-Segmentation (works offline & on non-GMS phones!)
+    private fun createSmartSaliencyMask(bitmap: Bitmap): Bitmap {
+        val w = bitmap.width; val h = bitmap.height
+        val sw = min(240, w)
+        val sh = max(16, (h.toFloat() / w * sw).toInt())
+        val sn = sw * sh
+        val small = Bitmap.createScaledBitmap(bitmap, sw, sh, true)
+        val px = IntArray(sn)
+        small.getPixels(px, 0, sw, 0, 0, sw, sh)
+        small.recycle()
+
+        // Sample outer border palette (top, left, right margins = likely background)
+        val bgSamples = ArrayList<Int>(160)
+        for (x in 0 until sw step 4) {
+            bgSamples.add(px[x])
+            bgSamples.add(px[min(sh - 1, 4) * sw + x])
+        }
+        for (y in 0 until (sh * 0.78f).toInt() step 4) {
+            bgSamples.add(px[y * sw])
+            bgSamples.add(px[y * sw + (sw - 1)])
+        }
+
+        // Compute per-pixel background contrast + gentle center-bottom subject prior
+        val score = FloatArray(sn)
+        var sumScore = 0f
         for (y in 0 until sh) {
             val row = y * sw
+            val ny = (y - sh * 0.60f) / (sh * 0.55f)
             for (x in 0 until sw) {
-                val d = hypot(((x - cx) / rx).toDouble(), ((y - cy) / ry).toDouble()).toFloat()
-                val alpha = ((1.05f - d) / 0.25f).coerceIn(0f, 1f)
-                val v = (alpha * 255f).toInt()
-                pixels[row + x] = Color.rgb(v, v, v)
+                val i = row + x
+                val c = px[i]
+                val r = Color.red(c); val g = Color.green(c); val b = Color.blue(c)
+                var minD = Int.MAX_VALUE
+                for (s in bgSamples) {
+                    val dr = r - Color.red(s); val dg = g - Color.green(s); val db = b - Color.blue(s)
+                    val d = dr * dr + dg * dg + db * db
+                    if (d < minD) minD = d
+                }
+                val nx = (x - sw * 0.50f) / (sw * 0.52f)
+                val centerPrior = (1.15f - 0.45f * hypot(nx.toDouble(), ny.toDouble()).toFloat()).coerceIn(0.35f, 1.15f)
+                val sc = kotlin.math.sqrt(minD.toFloat()) * centerPrior
+                score[i] = sc
+                sumScore += sc
             }
         }
-        val small = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888).apply { setPixels(pixels, 0, sw, 0, 0, sw, sh) }
-        val full = Bitmap.createScaledBitmap(small, w, h, true)
-        small.recycle()
-        return full
+        val thresh = max(24f, (sumScore / sn) * 1.05f)
+        val rawFg = BooleanArray(sn) { score[it] >= thresh }
+
+        // Morphological closing (seals gaps) then keep connected foreground in center/lower region
+        val closed = erodeCircle(dilateCircle(rawFg, sw, sh, 4), sw, sh, 4)
+        val visited = BooleanArray(sn)
+        val queue = IntArray(sn)
+        var head = 0; var tail = 0
+
+        // Flood-fill background from top/left/right borders to fill all interior holes cleanly
+        fun enqueueBg(idx: Int) { if (!closed[idx] && !visited[idx]) { visited[idx] = true; queue[tail++] = idx } }
+        for (x in 0 until sw) enqueueBg(x)
+        for (y in 0 until sh) { enqueueBg(y * sw); enqueueBg(y * sw + (sw - 1)) }
+        while (head < tail) {
+            val cur = queue[head++]; val cx = cur % sw; val cy = cur / sw
+            if (cx > 0) enqueueBg(cur - 1); if (cx + 1 < sw) enqueueBg(cur + 1)
+            if (cy > 0) enqueueBg(cur - sw); if (cy + 1 < sh) enqueueBg(cur + sw)
+        }
+
+        val solidFg = BooleanArray(sn) { !visited[it] }
+        val outPx = IntArray(sn)
+        for (y in 0 until sh) {
+            val y0 = max(0, y - 1); val y1 = min(sh - 1, y + 1)
+            for (x in 0 until sw) {
+                val x0 = max(0, x - 1); val x1 = min(sw - 1, x + 1)
+                var s = 0; var cnt = 0
+                for (ny in y0..y1) { val nr = ny * sw; for (nx in x0..x1) { if (solidFg[nr + nx]) s++; cnt++ } }
+                val v = (s * 255) / cnt
+                outPx[y * sw + x] = Color.rgb(v, v, v)
+            }
+        }
+        val smallMask = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888).apply { setPixels(outPx, 0, sw, 0, 0, sw, sh) }
+        val fullMask = Bitmap.createScaledBitmap(smallMask, w, h, true)
+        smallMask.recycle()
+        return fullMask
     }
 
     private fun dilateCircle(src: BooleanArray, w: Int, h: Int, radius: Int): BooleanArray {

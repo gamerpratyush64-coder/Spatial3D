@@ -241,6 +241,7 @@ class MainActivity : AppCompatActivity() {
 
         recentsScroll.viewTreeObserver.addOnScrollChangedListener { updateCarouselScale() }
 
+        DepthGenerator.ensureAiModelInstalled(this)
         updateDualModeBadge()
         updateTransitionBadge()
         updateAodBadge()
@@ -266,10 +267,16 @@ class MainActivity : AppCompatActivity() {
 
         val infoText = TextView(this).apply {
             text = """
-                Spatial3D • Version 3.9
+                Spatial3D • Version 4.0
                 Engine: OpenGL ES 2.0 + ML Kit Subject Depth
 
-                ━━ v3.9 (Current) ━━
+                ━━ v4.0 (Current) ━━
+                • Fixed auto-selection on other phones/OS: added ML Kit auto-download manifest + ModuleInstallClient + smart Border-Contrast Saliency fallback (replaces green oval)
+                • Fixed Magic Circle mesh/pinhole gaps with morphological closing & interior hole flood-fill + fixed Mask Editor button text wrapping
+                • Fixed gyroscope delay with 100Hz sensor sampling, snappy 0.34f tracking, and Snappy Gyro toggle in ⚙ Engine
+                • Added Disable Default OS Clock helper (auto-detects Samsung/Xiaomi/Vivo/OnePlus/AOSP + 1-tap Use OS Clock mode)
+
+                ━━ v3.9 ━━
                 • Replaced blurry diffusion background fill with PatchMatch Exemplar Texture Synthesis + full-resolution pixel reconstruction (generates real crisp background texture & drips with zero blur)
                 • Fixed Homescreen wallpaper flashing for a split second when waking phone via power button (pre-renders Lockscreen frame into SurfaceFlinger front buffer on screen off before pausing GL)
 
@@ -366,6 +373,7 @@ class MainActivity : AppCompatActivity() {
         var renderMode = prefs.getInt("render_mode", 0)
         var antiShimmer = prefs.getBoolean("anti_shimmer", true)
         var liteMask = prefs.getBoolean("lite_mask_ram", true)
+        var snappyGyro = prefs.getBoolean("snappy_gyro", true)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -410,6 +418,14 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(swLiteMask)
 
+        val swSnappyGyro = SwitchMaterial(this).apply {
+            text = "Snappy 100Hz Gyro (Zero Tilt Delay)"
+            setTextColor(Color.WHITE)
+            isChecked = snappyGyro
+            setOnCheckedChangeListener { _, checked -> snappyGyro = checked }
+        }
+        root.addView(swSnappyGyro)
+
         fun syncModeBtns() {
             val onBg = ColorStateList.valueOf(Color.parseColor("#D0BCFF"))
             val offBg = ColorStateList.valueOf(Color.parseColor("#2B2930"))
@@ -435,6 +451,7 @@ class MainActivity : AppCompatActivity() {
                     .putInt("render_mode", renderMode)
                     .putBoolean("anti_shimmer", antiShimmer)
                     .putBoolean("lite_mask_ram", liteMask)
+                    .putBoolean("snappy_gyro", snappyGyro)
                     .apply()
                 Toast.makeText(this, "Engine settings saved!", Toast.LENGTH_SHORT).show()
             }

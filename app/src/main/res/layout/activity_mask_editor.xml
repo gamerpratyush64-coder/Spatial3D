@@ -109,7 +109,9 @@
             android:layout_marginBottom="10dp"
             android:text="Circle object to snap • Pinch 2 fingers to zoom"
             android:textColor="#CAC4D0"
-            android:textSize="13sp" />
+            android:textSize="11.5sp"
+                android:maxLines="1"
+                android:singleLine="true" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -127,8 +129,10 @@
                 android:insetBottom="0dp"
                 android:paddingStart="4dp"
                 android:paddingEnd="4dp"
-                android:text="Magic Circle"
-                android:textSize="13sp"
+                android:text="Magic"
+                android:textSize="11.5sp"
+                android:maxLines="1"
+                android:singleLine="true"
                 app:cornerRadius="23dp" />
 
             <com.google.android.material.button.MaterialButton
@@ -142,7 +146,9 @@
                 android:paddingStart="4dp"
                 android:paddingEnd="4dp"
                 android:text="Lasso"
-                android:textSize="13sp"
+                android:textSize="11.5sp"
+                android:maxLines="1"
+                android:singleLine="true"
                 app:cornerRadius="23dp" />
 
             <com.google.android.material.button.MaterialButton
@@ -156,7 +162,9 @@
                 android:paddingStart="4dp"
                 android:paddingEnd="4dp"
                 android:text="Brush"
-                android:textSize="13sp"
+                android:textSize="11.5sp"
+                android:maxLines="1"
+                android:singleLine="true"
                 app:cornerRadius="23dp" />
 
             <com.google.android.material.button.MaterialButton
@@ -170,7 +178,9 @@
                 android:paddingEnd="14dp"
                 android:text="Undo"
                 android:textColor="#E6E1E5"
-                android:textSize="13sp"
+                android:textSize="11.5sp"
+                android:maxLines="1"
+                android:singleLine="true"
                 app:backgroundTint="#2B2930"
                 app:cornerRadius="23dp" />
         </LinearLayout>
@@ -191,7 +201,9 @@
                 android:paddingStart="4dp"
                 android:paddingEnd="4dp"
                 android:text="+ Add"
-                android:textSize="13sp"
+                android:textSize="11.5sp"
+                android:maxLines="1"
+                android:singleLine="true"
                 app:cornerRadius="24dp" />
 
             <com.google.android.material.button.MaterialButton
@@ -205,7 +217,9 @@
                 android:paddingStart="4dp"
                 android:paddingEnd="4dp"
                 android:text="- Cut"
-                android:textSize="13sp"
+                android:textSize="11.5sp"
+                android:maxLines="1"
+                android:singleLine="true"
                 app:cornerRadius="24dp" />
 
             <com.google.android.material.button.MaterialButton
@@ -219,7 +233,9 @@
                 android:paddingStart="4dp"
                 android:paddingEnd="4dp"
                 android:text="Isolate"
-                android:textSize="13sp"
+                android:textSize="11.5sp"
+                android:maxLines="1"
+                android:singleLine="true"
                 app:cornerRadius="24dp" />
 
             <com.google.android.material.button.MaterialButton
