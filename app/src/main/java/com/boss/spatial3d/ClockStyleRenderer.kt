@@ -27,13 +27,13 @@ import kotlin.math.sin
 data class CustomClockSpec(
     val id: String,
     val name: String,
-    val mode: String = "wide",          // wide, stacked, split_outline, outline, mirror, fade, triple
+    val mode: String = "wide",
     val scaleX: Float = 0.85f,
     val scaleY: Float = 1.45f,
     val letterSpacing: Float = -0.04f,
     val strokeWidthRatio: Float = 0.009f,
     val showColon: Boolean = true,
-    val fontFamily: String = "condensed", // condensed, sans, serif, mono, thin, black
+    val fontFamily: String = "condensed",
     val accentHex: String? = null
 )
 
@@ -44,19 +44,23 @@ data class ClockConfig(
     val customFontPath: String? = null,
     val stacked: Boolean = false,
     val dualTone: Boolean = true,
-    val datePos: Int = 0,          // 0=Top, 1=Bottom, 2=Off
-    val fontId: Int = 0,           // 0=Cond, 1=Sans, 2=Serif, 3=Mono, 4=Custom
+    val datePos: Int = 0,
+    val fontId: Int = 0,
     val colorInt: Int = Color.WHITE,
     val autoColor: Boolean = false,
     val sizeFactor: Float = 1.0f,
     val xPos: Float = 0.50f,
     val yPos: Float = 0.36f,
     val behindSubject: Boolean = true,
-    val alignment: Int = 0,        // 0=Center, 1=Left, 2=Right
-    val infoMode: Int = 0,         // 0=Auto, 1=Date, 2=Off
+    val alignment: Int = 0,
+    val infoMode: Int = 0,
     val showBattery: Boolean = true,
     val showAlarm: Boolean = true,
-    val showWeekday: Boolean = true
+    val showWeekday: Boolean = true,
+    // v3.0 Custom Depth Text (OxygenOS Flux style poster text)
+    val customText: String = "",
+    val customTextSize: Float = 1.0f,
+    val customTextY: Float = 0.54f
 ) {
     companion object {
         fun load(context: Context): ClockConfig {
@@ -80,7 +84,10 @@ data class ClockConfig(
                 infoMode = p.getInt("clock_info_mode", 0),
                 showBattery = p.getBoolean("clock_show_bat", true),
                 showAlarm = p.getBoolean("clock_show_alarm", true),
-                showWeekday = p.getBoolean("clock_show_weekday", true)
+                showWeekday = p.getBoolean("clock_show_weekday", true),
+                customText = p.getString("clock_custom_text", "") ?: "",
+                customTextSize = p.getFloat("clock_custom_text_size", 1.0f),
+                customTextY = p.getFloat("clock_custom_text_y", 0.54f)
             )
         }
 
@@ -105,6 +112,9 @@ data class ClockConfig(
                 .putBoolean("clock_show_bat", c.showBattery)
                 .putBoolean("clock_show_alarm", c.showAlarm)
                 .putBoolean("clock_show_weekday", c.showWeekday)
+                .putString("clock_custom_text", c.customText)
+                .putFloat("clock_custom_text_size", c.customTextSize)
+                .putFloat("clock_custom_text_y", c.customTextY)
                 .apply()
         }
     }
@@ -158,13 +168,8 @@ object ClockStyleRenderer {
 
     fun needsSecondTicks(style: Int): Boolean = style == 5 || style == 7 || style == 12
 
-    // ---- Custom Clock JSON & Custom Font Import Helpers ----
-
-    private fun getCustomClocksDir(context: Context): File =
-        File(context.filesDir, "custom_clocks").apply { mkdirs() }
-
-    private fun getCustomFontsDir(context: Context): File =
-        File(context.filesDir, "custom_fonts").apply { mkdirs() }
+    private fun getCustomClocksDir(context: Context): File = File(context.filesDir, "custom_clocks").apply { mkdirs() }
+    private fun getCustomFontsDir(context: Context): File = File(context.filesDir, "custom_fonts").apply { mkdirs() }
 
     fun importCustomClockJson(context: Context, uri: Uri): CustomClockSpec {
         val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
@@ -182,7 +187,6 @@ object ClockStyleRenderer {
         context.contentResolver.openInputStream(uri)?.use { input ->
             FileOutputStream(outFile).use { output -> input.copyTo(output) }
         } ?: throw IllegalStateException("Could not read font file")
-        // Verify it loads cleanly
         Typeface.createFromFile(outFile)
         return outFile.absolutePath
     }
@@ -192,10 +196,7 @@ object ClockStyleRenderer {
         return dir.listFiles { f -> f.extension.equals("json", ignoreCase = true) }
             ?.sortedBy { it.name }
             ?.mapNotNull { file ->
-                try {
-                    val j = JSONObject(file.readText())
-                    parseSpec(file.nameWithoutExtension, j)
-                } catch (_: Exception) { null }
+                try { parseSpec(file.nameWithoutExtension, JSONObject(file.readText())) } catch (_: Exception) { null }
             } ?: emptyList()
     }
 
@@ -203,9 +204,7 @@ object ClockStyleRenderer {
         if (id.isNullOrEmpty()) return null
         val file = File(getCustomClocksDir(context), "$id.json")
         if (!file.exists()) return null
-        return try {
-            parseSpec(id, JSONObject(file.readText()))
-        } catch (_: Exception) { null }
+        return try { parseSpec(id, JSONObject(file.readText())) } catch (_: Exception) { null }
     }
 
     fun deleteCustomClock(context: Context, id: String) {
@@ -229,9 +228,7 @@ object ClockStyleRenderer {
 
     private fun resolveTypeface(config: ClockConfig): Typeface {
         if (config.fontId == 4 && !config.customFontPath.isNullOrEmpty()) {
-            if (cachedFontPath == config.customFontPath && cachedTypeface != null) {
-                return cachedTypeface!!
-            }
+            if (cachedFontPath == config.customFontPath && cachedTypeface != null) return cachedTypeface!!
             val f = File(config.customFontPath)
             if (f.exists()) {
                 try {
@@ -258,13 +255,6 @@ object ClockStyleRenderer {
         now: Date = Date(),
         context: Context? = null
     ) {
-        if (!config.enabled) return
-
-        val hh = SimpleDateFormat("HH", Locale.getDefault()).format(now)
-        val mm = SimpleDateFormat("mm", Locale.getDefault()).format(now)
-        val ss = SimpleDateFormat("ss", Locale.getDefault()).format(now)
-        val infoStr = buildInfoLine(config, now, context)
-
         val baseColor = if (config.autoColor) Color.parseColor("#F8FAFC") else config.colorInt
         val primaryColor = applyAlpha(baseColor, 242)
         val secondaryColor = if (config.dualTone) {
@@ -273,11 +263,22 @@ object ClockStyleRenderer {
                 Color.parseColor("#111318") -> Color.argb(165, 65, 75, 92)
                 else -> applyAlpha(baseColor, 165)
             }
-        } else {
-            primaryColor
-        }
+        } else primaryColor
 
         val typeface = resolveTypeface(config)
+
+        // Draw OxygenOS Flux Custom Depth Text (works even if clock is off, or paired with clock)
+        if (config.customText.isNotBlank()) {
+            drawFluxCustomText(canvas, width, height, config, typeface, primaryColor)
+        }
+
+        if (!config.enabled) return
+
+        val hh = SimpleDateFormat("HH", Locale.getDefault()).format(now)
+        val mm = SimpleDateFormat("mm", Locale.getDefault()).format(now)
+        val ss = SimpleDateFormat("ss", Locale.getDefault()).format(now)
+        val infoStr = buildInfoLine(config, now, context)
+
         val cx = width * config.xPos.coerceIn(0.10f, 0.90f)
         val cy = height * config.yPos.coerceIn(0.10f, 0.90f)
 
@@ -289,7 +290,6 @@ object ClockStyleRenderer {
             letterSpacing = 0.08f
         }
 
-        // Render imported custom JSON clock face if selected
         if (config.customClockId != null && context != null) {
             val spec = loadCustomClock(context, config.customClockId)
             if (spec != null) {
@@ -315,6 +315,38 @@ object ClockStyleRenderer {
         }
     }
 
+    private fun drawFluxCustomText(
+        canvas: Canvas, w: Int, h: Int,
+        cfg: ClockConfig, userTf: Typeface, primaryColor: Int
+    ) {
+        val text = cfg.customText.trim().uppercase(Locale.getDefault())
+        if (text.isEmpty()) return
+
+        val tf = if (cfg.fontId == 4) userTf else Typeface.create("sans-serif-black", Typeface.BOLD)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = applyAlpha(primaryColor, 215)
+            typeface = tf
+            textAlign = Paint.Align.CENTER
+            textSize = w * 0.22f * cfg.customTextSize.coerceIn(0.45f, 1.85f)
+            letterSpacing = 0.04f
+        }
+
+        val cx = w * 0.5f
+        val cy = h * cfg.customTextY.coerceIn(0.14f, 0.88f)
+        val lines = text.split("\n").take(3)
+        val lineStep = p.textSize * 0.96f
+        val startY = cy - ((lines.size - 1) * lineStep) * 0.5f
+
+        canvas.save()
+        canvas.scale(0.92f, 1.22f, cx, cy)
+        val fm = p.fontMetrics
+        val baselineShift = -(fm.ascent + fm.descent) * 0.5f
+        lines.forEachIndexed { idx, line ->
+            canvas.drawText(line, cx, startY + idx * lineStep + baselineShift, p)
+        }
+        canvas.restore()
+    }
+
     private fun drawCustomSpecClock(
         canvas: Canvas, w: Int, cx: Float, cy: Float,
         hh: String, mm: String, ss: String, info: String,
@@ -332,8 +364,7 @@ object ClockStyleRenderer {
         val sep = if (spec.showColon) ":" else ""
         val p1 = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = c1; typeface = tf; textAlign = Paint.Align.CENTER
-            letterSpacing = spec.letterSpacing
-            textSize = w * 0.36f * cfg.sizeFactor
+            letterSpacing = spec.letterSpacing; textSize = w * 0.36f * cfg.sizeFactor
         }
         val p2 = Paint(p1).apply { color = c2 }
 
@@ -341,59 +372,43 @@ object ClockStyleRenderer {
             "stacked" -> {
                 val gap = p1.textSize * 0.56f
                 canvas.save(); canvas.scale(spec.scaleX, spec.scaleY, cx, cy)
-                canvas.drawText(hh, cx, cy - gap * 0.22f, p1)
-                canvas.drawText(mm, cx, cy + gap * 1.18f, p2)
-                canvas.restore()
+                canvas.drawText(hh, cx, cy - gap * 0.22f, p1); canvas.drawText(mm, cx, cy + gap * 1.18f, p2); canvas.restore()
                 drawInfoAt(canvas, cx, cy, p1.textSize * 1.25f, info, cfg.datePos, infoPaint)
             }
             "outline" -> {
                 p1.style = Paint.Style.STROKE; p1.strokeWidth = w * spec.strokeWidthRatio * cfg.sizeFactor
                 val fm = p1.fontMetrics; val base = cy - (fm.ascent + fm.descent) * 0.5f
-                canvas.save(); canvas.scale(spec.scaleX, spec.scaleY, cx, cy)
-                canvas.drawText("$hh$sep$mm", cx, base, p1)
-                canvas.restore()
+                canvas.save(); canvas.scale(spec.scaleX, spec.scaleY, cx, cy); canvas.drawText("$hh$sep$mm", cx, base, p1); canvas.restore()
                 drawInfoAt(canvas, cx, cy, p1.textSize * 0.72f, info, cfg.datePos, infoPaint)
             }
             "split_outline" -> {
                 p2.style = Paint.Style.STROKE; p2.strokeWidth = w * spec.strokeWidthRatio * cfg.sizeFactor
-                val w1 = p1.measureText("$hh$sep"); val w2 = p2.measureText(mm)
-                val startX = cx - (w1 + w2) * 0.5f
+                val w1 = p1.measureText("$hh$sep"); val w2 = p2.measureText(mm); val startX = cx - (w1 + w2) * 0.5f
                 p1.textAlign = Paint.Align.LEFT; p2.textAlign = Paint.Align.LEFT
                 val fm = p1.fontMetrics; val base = cy - (fm.ascent + fm.descent) * 0.5f
                 canvas.save(); canvas.scale(spec.scaleX, spec.scaleY, cx, cy)
-                canvas.drawText("$hh$sep", startX, base, p1)
-                canvas.drawText(mm, startX + w1, base, p2)
-                canvas.restore()
+                canvas.drawText("$hh$sep", startX, base, p1); canvas.drawText(mm, startX + w1, base, p2); canvas.restore()
                 drawInfoAt(canvas, cx, cy, p1.textSize * 0.75f, info, cfg.datePos, infoPaint)
             }
             "fade" -> {
                 val halfH = p1.textSize * 0.9f
                 p1.shader = LinearGradient(cx, cy - halfH * 0.6f, cx, cy + halfH * 0.6f, applyAlpha(baseColor, 245), applyAlpha(baseColor, 20), Shader.TileMode.CLAMP)
                 val fm = p1.fontMetrics; val base = cy - (fm.ascent + fm.descent) * 0.5f
-                canvas.save(); canvas.scale(spec.scaleX, spec.scaleY, cx, cy)
-                canvas.drawText("$hh$sep$mm", cx, base, p1)
-                canvas.restore()
+                canvas.save(); canvas.scale(spec.scaleX, spec.scaleY, cx, cy); canvas.drawText("$hh$sep$mm", cx, base, p1); canvas.restore()
                 drawInfoAt(canvas, cx, cy, p1.textSize * 0.85f, info, cfg.datePos, infoPaint)
             }
             "triple" -> {
-                p1.textSize = w * 0.27f * cfg.sizeFactor; p2.textSize = p1.textSize
-                val step = p1.textSize * 0.92f
+                p1.textSize = w * 0.27f * cfg.sizeFactor; p2.textSize = p1.textSize; val step = p1.textSize * 0.92f
                 canvas.save(); canvas.scale(spec.scaleX, spec.scaleY * 0.75f, cx, cy)
-                canvas.drawText(hh, cx, cy - step * 0.65f, p1)
-                canvas.drawText(mm, cx, cy + step * 0.35f, p1)
-                canvas.drawText(ss, cx, cy + step * 1.35f, p2)
-                canvas.restore()
+                canvas.drawText(hh, cx, cy - step * 0.65f, p1); canvas.drawText(mm, cx, cy + step * 0.35f, p1); canvas.drawText(ss, cx, cy + step * 1.35f, p2); canvas.restore()
                 drawInfoAt(canvas, cx, cy, step * 1.45f, info, cfg.datePos, infoPaint)
             }
             else -> {
-                val w1 = p1.measureText("$hh$sep"); val w2 = p2.measureText(mm)
-                val startX = cx - (w1 + w2) * 0.5f
+                val w1 = p1.measureText("$hh$sep"); val w2 = p2.measureText(mm); val startX = cx - (w1 + w2) * 0.5f
                 p1.textAlign = Paint.Align.LEFT; p2.textAlign = Paint.Align.LEFT
                 val fm = p1.fontMetrics; val base = cy - (fm.ascent + fm.descent) * 0.5f
                 canvas.save(); canvas.scale(spec.scaleX, spec.scaleY, cx, cy)
-                canvas.drawText("$hh$sep", startX, base, p1)
-                canvas.drawText(mm, startX + w1, base, p2)
-                canvas.restore()
+                canvas.drawText("$hh$sep", startX, base, p1); canvas.drawText(mm, startX + w1, base, p2); canvas.restore()
                 drawInfoAt(canvas, cx, cy, p1.textSize * 0.75f, info, cfg.datePos, infoPaint)
             }
         }
@@ -404,44 +419,30 @@ object ClockStyleRenderer {
         val dateFmt = if (cfg.showWeekday) "EEE, dd MMM" else "dd MMM"
         val datePart = SimpleDateFormat(dateFmt, Locale.getDefault()).format(now).uppercase(Locale.getDefault())
         if (cfg.infoMode == 1) return datePart
-
         val parts = mutableListOf(datePart)
-        if (context != null && cfg.showBattery) {
-            val bat = readBatteryPct(context)
-            if (bat >= 0) parts.add("$bat%")
-        }
-        if (context != null && cfg.showAlarm) {
-            val alarm = readNextAlarm(context)
-            if (alarm != null) parts.add("⏰ $alarm")
-        }
+        if (context != null && cfg.showBattery) { val bat = readBatteryPct(context); if (bat >= 0) parts.add("$bat%") }
+        if (context != null && cfg.showAlarm) { val alarm = readNextAlarm(context); if (alarm != null) parts.add("⏰ $alarm") }
         return parts.joinToString("  •  ")
     }
 
-    private fun readBatteryPct(context: Context): Int {
-        return try {
-            val i = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-            val lvl = i?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-            val scale = i?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
-            if (lvl >= 0 && scale > 0) (lvl * 100) / scale else -1
-        } catch (_: Exception) { -1 }
-    }
+    private fun readBatteryPct(context: Context): Int = try {
+        val i = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val lvl = i?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = i?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+        if (lvl >= 0 && scale > 0) (lvl * 100) / scale else -1
+    } catch (_: Exception) { -1 }
 
-    private fun readNextAlarm(context: Context): String? {
-        return try {
-            val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
-            val info = am?.nextAlarmClock ?: return null
-            SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(info.triggerTime))
-        } catch (_: Exception) { null }
-    }
+    private fun readNextAlarm(context: Context): String? = try {
+        val info = (context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager)?.nextAlarmClock
+        if (info != null) SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(info.triggerTime)) else null
+    } catch (_: Exception) { null }
 
     private fun drawFluxTall(canvas: Canvas, w: Int, cx: Float, cy: Float, hh: String, mm: String, info: String, cfg: ClockConfig, tf: Typeface, c1: Int, c2: Int, infoPaint: Paint) {
         val p1 = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = c1; typeface = tf; textAlign = Paint.Align.CENTER; letterSpacing = -0.055f }
         val p2 = Paint(p1).apply { color = c2 }
         if (cfg.stacked) {
-            p1.textSize = w * 0.36f * cfg.sizeFactor; p2.textSize = p1.textSize
-            val halfGap = p1.textSize * 0.62f
-            canvas.save(); canvas.scale(0.86f, 1.38f, cx, cy)
-            canvas.drawText(hh, cx, cy - halfGap * 0.25f, p1); canvas.drawText(mm, cx, cy + halfGap * 1.15f, p2); canvas.restore()
+            p1.textSize = w * 0.36f * cfg.sizeFactor; p2.textSize = p1.textSize; val halfGap = p1.textSize * 0.62f
+            canvas.save(); canvas.scale(0.86f, 1.38f, cx, cy); canvas.drawText(hh, cx, cy - halfGap * 0.25f, p1); canvas.drawText(mm, cx, cy + halfGap * 1.15f, p2); canvas.restore()
             drawInfoAt(canvas, cx, cy, p1.textSize * 1.35f, info, cfg.datePos, infoPaint)
         } else {
             p1.textSize = w * 0.42f * cfg.sizeFactor; p2.textSize = p1.textSize
@@ -458,10 +459,8 @@ object ClockStyleRenderer {
         val fillP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = c1; typeface = tf; textAlign = Paint.Align.CENTER; style = Paint.Style.FILL; letterSpacing = -0.04f }
         val strokeP = Paint(fillP).apply { color = c1; style = Paint.Style.STROKE; strokeWidth = w * 0.0085f * cfg.sizeFactor }
         if (cfg.stacked) {
-            fillP.textSize = w * 0.38f * cfg.sizeFactor; strokeP.textSize = fillP.textSize
-            val gap = fillP.textSize * 0.58f
-            canvas.save(); canvas.scale(0.88f, 1.28f, cx, cy)
-            canvas.drawText(hh, cx, cy - gap * 0.22f, fillP); canvas.drawText(mm, cx, cy + gap * 1.18f, strokeP); canvas.restore()
+            fillP.textSize = w * 0.38f * cfg.sizeFactor; strokeP.textSize = fillP.textSize; val gap = fillP.textSize * 0.58f
+            canvas.save(); canvas.scale(0.88f, 1.28f, cx, cy); canvas.drawText(hh, cx, cy - gap * 0.22f, fillP); canvas.drawText(mm, cx, cy + gap * 1.18f, strokeP); canvas.restore()
             drawInfoAt(canvas, cx, cy, fillP.textSize * 1.25f, info, cfg.datePos, infoPaint)
         } else {
             fillP.textSize = w * 0.37f * cfg.sizeFactor; strokeP.textSize = fillP.textSize
@@ -478,8 +477,7 @@ object ClockStyleRenderer {
         val p1 = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = c1; typeface = Typeface.create("sans-serif-black", Typeface.BOLD); textAlign = Paint.Align.CENTER; style = Paint.Style.STROKE; strokeWidth = w * 0.011f * cfg.sizeFactor; strokeJoin = Paint.Join.MITER; letterSpacing = 0.02f }
         val p2 = Paint(p1).apply { color = c2 }
         if (cfg.stacked) {
-            p1.textSize = w * 0.40f * cfg.sizeFactor; p2.textSize = p1.textSize
-            val gap = p1.textSize * 0.54f
+            p1.textSize = w * 0.40f * cfg.sizeFactor; p2.textSize = p1.textSize; val gap = p1.textSize * 0.54f
             canvas.drawText(hh, cx, cy - gap * 0.12f, p1); canvas.drawText(mm, cx, cy + gap * 1.25f, p2)
             drawInfoAt(canvas, cx, cy, p1.textSize * 1.15f, info, cfg.datePos, infoPaint)
         } else {

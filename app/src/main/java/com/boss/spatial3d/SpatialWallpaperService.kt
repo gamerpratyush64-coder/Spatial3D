@@ -28,7 +28,6 @@ class SpatialWallpaperService : WallpaperService() {
 
         private val rotationMatrix = FloatArray(9)
         private val orientation = FloatArray(3)
-
         private var hasBaseline = false
         private var basePitch = 0f
         private var baseRoll = 0f
@@ -42,13 +41,14 @@ class SpatialWallpaperService : WallpaperService() {
                     Intent.ACTION_TIME_CHANGED -> renderer.needsClockRedraw = true
                     Intent.ACTION_USER_PRESENT -> renderer.targetClockAlpha = 0f
                     Intent.ACTION_SCREEN_OFF -> {
-                        val show = renderer.clockConfig.enabled
+                        val show = renderer.clockConfig.enabled || renderer.clockConfig.customText.isNotBlank()
                         renderer.targetClockAlpha = if (show) 1f else 0f
                         renderer.clockAlpha = renderer.targetClockAlpha
                         renderer.needsClockRedraw = true
                     }
                     Intent.ACTION_SCREEN_ON -> {
-                        val show = renderer.clockConfig.enabled && (isPreview || keyguardManager.isKeyguardLocked)
+                        val hasOverlay = renderer.clockConfig.enabled || renderer.clockConfig.customText.isNotBlank()
+                        val show = hasOverlay && (isPreview || keyguardManager.isKeyguardLocked)
                         renderer.targetClockAlpha = if (show) 1f else 0f
                         if (show) renderer.clockAlpha = 1f
                         renderer.needsClockRedraw = true
@@ -92,19 +92,23 @@ class SpatialWallpaperService : WallpaperService() {
                 val prefs = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
                 renderer.intensity = prefs.getFloat("intensity", 0.035f)
                 renderer.zoom = prefs.getFloat("zoom", 1.05f)
+                renderer.useVideoBg = prefs.getBoolean("use_video_bg", false)
                 renderer.clockConfig = ClockConfig.load(applicationContext)
                 renderer.needsReload = true
                 renderer.needsClockRedraw = true
 
-                val showClock = renderer.clockConfig.enabled && (isPreview || keyguardManager.isKeyguardLocked)
+                val hasOverlay = renderer.clockConfig.enabled || renderer.clockConfig.customText.isNotBlank()
+                val showClock = hasOverlay && (isPreview || keyguardManager.isKeyguardLocked)
                 renderer.targetClockAlpha = if (showClock) 1f else 0f
                 if (showClock) renderer.clockAlpha = 1f
 
                 hasBaseline = false
                 rotationSensor?.let { sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
+                renderer.resumeVideo()
                 glSurfaceView?.onResume()
             } else {
                 sensorManager.unregisterListener(this)
+                renderer.pauseVideo()
                 glSurfaceView?.onPause()
             }
         }
@@ -112,22 +116,15 @@ class SpatialWallpaperService : WallpaperService() {
         override fun onSensorChanged(event: SensorEvent) {
             SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
             SensorManager.getOrientation(rotationMatrix, orientation)
-
-            val pitch = orientation[1]
-            val roll = orientation[2]
-
+            val pitch = orientation[1]; val roll = orientation[2]
             if (!hasBaseline) { basePitch = pitch; baseRoll = roll; hasBaseline = true }
             basePitch += (pitch - basePitch) * 0.025f
             baseRoll += (roll - baseRoll) * 0.025f
-
             val targetX = ((roll - baseRoll) * 2.2f).coerceIn(-1f, 1f)
             val targetY = ((pitch - basePitch) * 2.2f).coerceIn(-1f, 1f)
-
             smoothX += (targetX - smoothX) * 0.14f
             smoothY += (targetY - smoothY) * 0.14f
-
-            renderer.tiltX = smoothX
-            renderer.tiltY = smoothY
+            renderer.tiltX = smoothX; renderer.tiltY = smoothY
         }
 
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
@@ -136,6 +133,7 @@ class SpatialWallpaperService : WallpaperService() {
             super.onDestroy()
             try { applicationContext.unregisterReceiver(lockReceiver) } catch (_: Exception) {}
             sensorManager.unregisterListener(this)
+            renderer.releaseVideo()
             glSurfaceView?.onDestroy()
         }
     }
