@@ -6,36 +6,35 @@
     android:fitsSystemWindows="true"
     android:orientation="vertical">
 
-    <!-- Pixel-Style Floating Top Bar -->
+    <!-- Compact OOS 17 Floating Top Bar -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="14dp"
-        android:paddingTop="10dp"
+        android:paddingTop="8dp"
         android:paddingEnd="14dp"
-        android:paddingBottom="8dp">
+        android:paddingBottom="6dp">
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnStudioBack"
-            android:layout_width="wrap_content"
-            android:layout_height="46dp"
+            android:layout_width="42dp"
+            android:layout_height="42dp"
             android:insetTop="0dp"
             android:insetBottom="0dp"
+            android:insetLeft="0dp"
+            android:insetRight="0dp"
             android:minWidth="0dp"
-            android:paddingStart="14dp"
-            android:paddingEnd="14dp"
+            android:padding="0dp"
             android:text=""
+            app:backgroundTint="#1E1F25"
+            app:cornerRadius="12dp"
             app:icon="@drawable/ic_oos_back"
             app:iconGravity="textStart"
             app:iconPadding="0dp"
             app:iconSize="20dp"
-            app:iconTint="#E6E1E5"
-            android:textColor="#E6E1E5"
-            android:textSize="15sp"
-            app:backgroundTint="#1E1F25"
-            app:cornerRadius="13dp" />
+            app:iconTint="#E6E1E5" />
 
         <TextView
             android:id="@+id/tvStudioTitle"
@@ -45,50 +44,47 @@
             android:gravity="center"
             android:text="Clock &amp; Text"
             android:textColor="#E6E1E5"
-            android:textSize="17sp"
+            android:textSize="16sp"
             android:textStyle="bold" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnTopAddText"
-            android:layout_width="wrap_content"
-            android:layout_height="46dp"
+            android:layout_width="42dp"
+            android:layout_height="42dp"
             android:layout_marginEnd="8dp"
             android:insetTop="0dp"
             android:insetBottom="0dp"
+            android:insetLeft="0dp"
+            android:insetRight="0dp"
             android:minWidth="0dp"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
-            android:text="Text"
+            android:padding="0dp"
+            android:text=""
+            app:backgroundTint="#D0BCFF"
+            app:cornerRadius="12dp"
             app:icon="@drawable/ic_oos_add_text"
             app:iconGravity="textStart"
-            app:iconPadding="5dp"
-            app:iconSize="16dp"
-            app:iconTint="#381E72"
-            android:textColor="#381E72"
-            android:textSize="12sp"
-            android:textStyle="bold"
-            app:backgroundTint="#D0BCFF"
-            app:cornerRadius="13dp" />
+            app:iconPadding="0dp"
+            app:iconSize="19dp"
+            app:iconTint="#381E72" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnStudioReset"
-            android:layout_width="wrap_content"
-            android:layout_height="46dp"
+            android:layout_width="42dp"
+            android:layout_height="42dp"
             android:insetTop="0dp"
             android:insetBottom="0dp"
+            android:insetLeft="0dp"
+            android:insetRight="0dp"
             android:minWidth="0dp"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
-            android:text="Reset"
+            android:padding="0dp"
+            android:text=""
+            app:backgroundTint="#1E1F25"
+            app:cornerRadius="12dp"
             app:icon="@drawable/ic_oos_reset"
             app:iconGravity="textStart"
-            app:iconPadding="5dp"
-            app:iconSize="15dp"
-            app:iconTint="#CAC4D0"
-            android:textColor="#CAC4D0"
-            android:textSize="12sp"
-            app:backgroundTint="#1E1F25"
-            app:cornerRadius="13dp" />
+            app:iconPadding="0dp"
+            app:iconSize="18dp"
+            app:iconTint="#CAC4D0" />
     </LinearLayout>
 
     <!-- Full-Height Pixel Rounded Preview -->
@@ -314,7 +310,11 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnTextDepthBehind"
                             android:layout_width="0dp"
-                            android:layout_height="46dp"
+                            android:layout_height="42dp"
+                            app:icon="@drawable/ic_oos_behind"
+                            app:iconGravity="textStart"
+                            app:iconPadding="6dp"
+                            app:iconSize="15dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="8dp"
                             android:insetTop="0dp"
@@ -326,7 +326,11 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnTextDepthFront"
                             android:layout_width="0dp"
-                            android:layout_height="46dp"
+                            android:layout_height="42dp"
+                            app:icon="@drawable/ic_oos_front"
+                            app:iconGravity="textStart"
+                            app:iconPadding="6dp"
+                            app:iconSize="15dp"
                             android:layout_weight="1"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
@@ -516,68 +520,75 @@
                     android:layout_height="wrap_content"
                     android:orientation="vertical">
 
+                    <!-- Compact OOS 17 Quick Icon Action Strip (Upload Clock, Upload .ttf, Hide OS Clock) -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginBottom="14dp"
+                        android:layout_marginBottom="12dp"
                         android:orientation="horizontal">
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnImportClock"
                             android:layout_width="0dp"
-                            android:layout_height="46dp"
+                            android:layout_height="42dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="8dp"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
-                            android:text="Import Clock"
-                            app:icon="@drawable/ic_oos_import"
-                            app:iconGravity="textStart"
-                            app:iconPadding="6dp"
-                            app:iconSize="15dp"
-                            app:iconTint="#EADDFF"
+                            android:paddingStart="6dp"
+                            android:paddingEnd="6dp"
+                            android:text="Clock"
                             android:textColor="#EADDFF"
-                            android:textSize="13sp"
+                            android:textSize="11.5sp"
                             app:backgroundTint="#2B2930"
-                            app:cornerRadius="13dp" />
+                            app:cornerRadius="12dp"
+                            app:icon="@drawable/ic_oos_upload"
+                            app:iconGravity="textStart"
+                            app:iconPadding="5dp"
+                            app:iconSize="16dp"
+                            app:iconTint="#D0BCFF" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnImportFont"
                             android:layout_width="0dp"
-                            android:layout_height="46dp"
+                            android:layout_height="42dp"
                             android:layout_weight="1"
+                            android:layout_marginEnd="8dp"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
-                            android:text="Import .ttf"
-                            app:icon="@drawable/ic_oos_import"
-                            app:iconGravity="textStart"
-                            app:iconPadding="6dp"
-                            app:iconSize="15dp"
-                            app:iconTint="#EADDFF"
+                            android:paddingStart="6dp"
+                            android:paddingEnd="6dp"
+                            android:text="Font"
                             android:textColor="#EADDFF"
-                            android:textSize="13sp"
+                            android:textSize="11.5sp"
                             app:backgroundTint="#2B2930"
-                            app:cornerRadius="13dp" />
-                    </LinearLayout>
+                            app:cornerRadius="12dp"
+                            app:icon="@drawable/ic_oos_upload"
+                            app:iconGravity="textStart"
+                            app:iconPadding="5dp"
+                            app:iconSize="16dp"
+                            app:iconTint="#D0BCFF" />
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnHideOsClock"
-                        android:layout_width="match_parent"
-                        android:layout_height="44dp"
-                        android:layout_marginBottom="14dp"
-                        android:insetTop="0dp"
-                        android:insetBottom="0dp"
-                        android:text="Disable Default OS Clock"
-                        app:icon="@drawable/ic_oos_hide_clock"
-                        app:iconGravity="textStart"
-                        app:iconPadding="8dp"
-                        app:iconSize="17dp"
-                        app:iconTint="#EADDFF"
-                        android:textColor="#EADDFF"
-                        android:textSize="12sp"
-                        android:textStyle="bold"
-                        app:backgroundTint="#381E72"
-                        app:cornerRadius="13dp" />
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnHideOsClock"
+                            android:layout_width="0dp"
+                            android:layout_height="42dp"
+                            android:layout_weight="1.1"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:paddingStart="6dp"
+                            android:paddingEnd="6dp"
+                            android:text="OS Clock"
+                            android:textColor="#EADDFF"
+                            android:textSize="11.5sp"
+                            app:backgroundTint="#381E72"
+                            app:cornerRadius="12dp"
+                            app:icon="@drawable/ic_oos_hide_clock"
+                            app:iconGravity="textStart"
+                            app:iconPadding="5dp"
+                            app:iconSize="16dp"
+                            app:iconTint="#EADDFF" />
+                    </LinearLayout>
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -673,7 +684,11 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnDepthBehind"
                             android:layout_width="0dp"
-                            android:layout_height="46dp"
+                            android:layout_height="42dp"
+                            app:icon="@drawable/ic_oos_behind"
+                            app:iconGravity="textStart"
+                            app:iconPadding="6dp"
+                            app:iconSize="15dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="8dp"
                             android:insetTop="0dp"
@@ -685,7 +700,11 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnDepthFront"
                             android:layout_width="0dp"
-                            android:layout_height="46dp"
+                            android:layout_height="42dp"
+                            app:icon="@drawable/ic_oos_front"
+                            app:iconGravity="textStart"
+                            app:iconPadding="6dp"
+                            app:iconSize="15dp"
                             android:layout_weight="1"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
@@ -712,7 +731,11 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnFaceWide"
                             android:layout_width="0dp"
-                            android:layout_height="46dp"
+                            android:layout_height="42dp"
+                            app:icon="@drawable/ic_oos_wide"
+                            app:iconGravity="textStart"
+                            app:iconPadding="6dp"
+                            app:iconSize="15dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="8dp"
                             android:insetTop="0dp"
@@ -724,7 +747,11 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnFaceStacked"
                             android:layout_width="0dp"
-                            android:layout_height="46dp"
+                            android:layout_height="42dp"
+                            app:icon="@drawable/ic_oos_stacked"
+                            app:iconGravity="textStart"
+                            app:iconPadding="6dp"
+                            app:iconSize="15dp"
                             android:layout_weight="1"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
@@ -752,37 +779,46 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnAlignLeft"
                             android:layout_width="0dp"
-                            android:layout_height="44dp"
+                            android:layout_height="42dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="8dp"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
-                            android:text="Left"
-                            android:textSize="13sp"
-                            app:cornerRadius="13dp" />
+                            android:text=""
+                            app:cornerRadius="12dp"
+                            app:icon="@drawable/ic_oos_align_left"
+                            app:iconGravity="textStart"
+                            app:iconPadding="0dp"
+                            app:iconSize="19dp" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnAlignCenter"
                             android:layout_width="0dp"
-                            android:layout_height="44dp"
+                            android:layout_height="42dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="8dp"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
-                            android:text="Center"
-                            android:textSize="13sp"
-                            app:cornerRadius="13dp" />
+                            android:text=""
+                            app:cornerRadius="12dp"
+                            app:icon="@drawable/ic_oos_align_center"
+                            app:iconGravity="textStart"
+                            app:iconPadding="0dp"
+                            app:iconSize="19dp" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnAlignRight"
                             android:layout_width="0dp"
-                            android:layout_height="44dp"
+                            android:layout_height="42dp"
                             android:layout_weight="1"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
-                            android:text="Right"
-                            android:textSize="13sp"
-                            app:cornerRadius="13dp" />
+                            android:text=""
+                            app:cornerRadius="12dp"
+                            app:icon="@drawable/ic_oos_align_right"
+                            app:iconGravity="textStart"
+                            app:iconPadding="0dp"
+                            app:iconSize="19dp" />
                     </LinearLayout>
 
                     <TextView

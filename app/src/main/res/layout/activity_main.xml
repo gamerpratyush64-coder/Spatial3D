@@ -34,49 +34,56 @@
 
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/btnSettingsTag"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
                 android:layout_marginEnd="8dp"
                 app:cardBackgroundColor="#1C1C1E"
-                app:cardCornerRadius="13dp"
+                app:cardCornerRadius="12dp"
                 app:cardElevation="0dp"
                 app:strokeColor="#3A3A3C"
                 app:strokeWidth="1dp">
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:paddingStart="10dp"
-                    android:paddingTop="6dp"
-                    android:paddingEnd="10dp"
-                    android:paddingBottom="6dp"
-                    android:text="🧠 AI &amp; Engine"
-                    android:textColor="#D0BCFF"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_gravity="center"
+                    android:src="@drawable/ic_oos_settings"
+                    app:tint="#D0BCFF" />
             </com.google.android.material.card.MaterialCardView>
 
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/btnInfoTag"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                android:layout_height="40dp"
                 app:cardBackgroundColor="#1C1C1E"
-                app:cardCornerRadius="13dp"
+                app:cardCornerRadius="12dp"
                 app:cardElevation="0dp"
                 app:strokeColor="#3A3A3C"
                 app:strokeWidth="1dp">
 
-                <TextView
+                <LinearLayout
                     android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:paddingStart="12dp"
-                    android:paddingTop="6dp"
-                    android:paddingEnd="12dp"
-                    android:paddingBottom="6dp"
-                    android:text="ⓘ v4.5"
-                    android:textColor="#E8A87C"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
+                    android:layout_height="match_parent"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp">
+
+                    <ImageView
+                        android:layout_width="16dp"
+                        android:layout_height="16dp"
+                        android:layout_marginEnd="5dp"
+                        android:src="@drawable/ic_oos_info"
+                        app:tint="#A0ABC0" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="v4.6"
+                        android:textColor="#A0ABC0"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
         </LinearLayout>
 
@@ -691,7 +698,7 @@
             android:layout_marginTop="14dp"
             android:layout_marginBottom="10dp"
             android:gravity="center"
-            android:text="Spatial3D v4.5 • Developed by Pratyush Waghmare (Boss)"
+            android:text="Spatial3D v4.6 • Developed by Pratyush Waghmare (Boss)"
             android:textColor="#6B7280"
             android:textSize="11sp" />
     </LinearLayout>

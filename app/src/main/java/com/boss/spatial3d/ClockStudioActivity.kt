@@ -792,8 +792,10 @@ class ClockStudioActivity : AppCompatActivity() {
         val behind = sel?.behindSubject ?: true
         btnTextDepthBehind.backgroundTintList = if (behind) onBg else offBg
         btnTextDepthBehind.setTextColor(if (behind) pal.onAccent else Color.parseColor("#E6E1E5"))
+        btnTextDepthBehind.iconTint = ColorStateList.valueOf(if (behind) pal.onAccent else Color.parseColor("#E6E1E5"))
         btnTextDepthFront.backgroundTintList = if (!behind) onBg else offBg
         btnTextDepthFront.setTextColor(if (!behind) pal.onAccent else Color.parseColor("#E6E1E5"))
+        btnTextDepthFront.iconTint = ColorStateList.valueOf(if (!behind) pal.onAccent else Color.parseColor("#E6E1E5"))
     }
 
     private fun buildTextItemChips() {
@@ -834,27 +836,27 @@ class ClockStudioActivity : AppCompatActivity() {
     private fun buildClockFontChips() {
         clockFontContainer.removeAllViews()
         val pal = AppThemeConfig.getPalette(this)
-        ClockStyleRenderer.CLOCK_FONT_NAMES.forEachIndexed { idx, name ->
-            val selected = config.fontId == idx
-            val label = if (idx == 4 && !config.customFontPath.isNullOrEmpty()) "★ Custom .ttf ✓" else name
+        ClockStyleRenderer.CLOCK_FONT_OPTIONS.forEach { (fontId, name) ->
+            val selected = config.fontId == fontId
+            val label = if (fontId == 4 && !config.customFontPath.isNullOrEmpty()) "★ Custom .ttf ✓" else name
             clockFontContainer.addView(MaterialButton(this).apply {
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(42)).apply { marginEnd = dp(8) }
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)).apply { marginEnd = dp(8) }
                 text = label
                 textSize = 12f
-                cornerRadius = dp(13)
+                cornerRadius = dp(12)
                 insetTop = 0; insetBottom = 0
                 backgroundTintList = ColorStateList.valueOf(if (selected) pal.accent else Color.parseColor("#2B2930"))
                 setTextColor(if (selected) pal.onAccent else Color.parseColor("#E6E1E5"))
                 setOnClickListener {
-                    if (idx == 4 && config.customFontPath.isNullOrEmpty()) {
+                    if (fontId == 4 && config.customFontPath.isNullOrEmpty()) {
                         pickFontFile.launch(arrayOf("font/ttf", "font/otf", "application/octet-stream", "*/*"))
                     } else {
-                        config = config.copy(fontId = idx)
+                        config = config.copy(fontId = fontId)
                         buildClockFontChips()
                         updatePreview()
                     }
                 }
-                if (idx == 4) {
+                if (fontId == 4) {
                     setOnLongClickListener {
                         pickFontFile.launch(arrayOf("font/ttf", "font/otf", "application/octet-stream", "*/*"))
                         true
@@ -1137,8 +1139,10 @@ class ClockStudioActivity : AppCompatActivity() {
 
     private fun stylePill(btn: MaterialButton, selected: Boolean) {
         val pal = AppThemeConfig.getPalette(this)
+        val fg = if (selected) pal.onAccent else Color.parseColor("#E6E1E5")
         btn.backgroundTintList = ColorStateList.valueOf(if (selected) pal.accent else Color.parseColor("#2B2930"))
-        btn.setTextColor(if (selected) pal.onAccent else Color.parseColor("#E6E1E5"))
+        btn.setTextColor(fg)
+        btn.iconTint = ColorStateList.valueOf(fg)
     }
 
     private fun updateToggleButtons() {

@@ -278,18 +278,22 @@ object ClockStyleRenderer {
     )
 
 
-    val CLOCK_FONT_NAMES = listOf(
-        "Condensed",
-        "Clean Sans",
-        "Editorial Serif",
-        "Tech Mono",
-        "Custom .ttf",
-        "Poster Black",
-        "Sport Italic",
-        "Thin Hairline",
-        "Classic Italic",
-        "Medium Soft"
+    // Pair(fontId, Display Label): 0 = Default (each clock face keeps its own native font), 1..10 = override
+    val CLOCK_FONT_OPTIONS = listOf(
+        0 to "Default",
+        10 to "Condensed",
+        1 to "Clean Sans",
+        2 to "Editorial Serif",
+        3 to "Tech Mono",
+        4 to "Custom .ttf",
+        5 to "Poster Black",
+        6 to "Sport Italic",
+        7 to "Thin Hairline",
+        8 to "Classic Italic",
+        9 to "Medium Soft"
     )
+
+    val CLOCK_FONT_NAMES = CLOCK_FONT_OPTIONS.map { it.second }
 
     val TEXT_FONT_NAMES = listOf(
         "Poster Black",
@@ -554,6 +558,7 @@ object ClockStyleRenderer {
             7 -> Typeface.create("sans-serif-thin", Typeface.NORMAL)
             8 -> Typeface.create(Typeface.SERIF, Typeface.BOLD_ITALIC)
             9 -> Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            10 -> Typeface.create("sans-serif-condensed", Typeface.BOLD)
             else -> Typeface.create("sans-serif-condensed", Typeface.BOLD)
         }
     }
