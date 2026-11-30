@@ -42,6 +42,8 @@ class LiveVideoActivity : AppCompatActivity() {
     private lateinit var homeProgress: ProgressBar
     private lateinit var btnClearLock: TextView
     private lateinit var btnClearHome: TextView
+    private lateinit var btnCropLock: TextView
+    private lateinit var btnCropHome: TextView
     private lateinit var tvLockMeta: TextView
     private lateinit var tvLiveModeBadge: TextView
     private lateinit var switchDualLive: SwitchMaterial
@@ -75,13 +77,12 @@ class LiveVideoActivity : AppCompatActivity() {
                     if (target == "home") prefs.putBoolean("use_separate_home_video", true)
                     prefs.apply()
 
+                    VideoCropConfig.reset(this@LiveVideoActivity, target)
                     activePreviewTarget = target
                     refreshCardsAndPreview()
-                    Toast.makeText(
-                        this@LiveVideoActivity,
-                        if (target == "home") "Home Live Video ready!" else "Lock Live Video ready!",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    startActivity(Intent(this@LiveVideoActivity, VideoCropActivity::class.java).apply {
+                        putExtra("target", target)
+                    })
                 } catch (e: Throwable) {
                     Toast.makeText(this@LiveVideoActivity, "Video Error: ${e.message}", Toast.LENGTH_LONG).show()
                 } finally {
@@ -105,6 +106,8 @@ class LiveVideoActivity : AppCompatActivity() {
         homeProgress = findViewById(R.id.homeVideoProgress)
         btnClearLock = findViewById(R.id.btnClearLockVideo)
         btnClearHome = findViewById(R.id.btnClearHomeVideo)
+        btnCropLock = findViewById(R.id.btnCropLockVideoPill)
+        btnCropHome = findViewById(R.id.btnCropHomeVideoPill)
         tvLockMeta = findViewById(R.id.tvLockVideoMeta)
         tvLiveModeBadge = findViewById(R.id.tvLiveModeBadge)
         switchDualLive = findViewById(R.id.switchDualLiveVideo)
@@ -145,14 +148,23 @@ class LiveVideoActivity : AppCompatActivity() {
         btnClearLock.setOnClickListener {
             releasePreviewPlayer()
             File(filesDir, "bg_video.mp4").delete()
+            VideoCropConfig.reset(this, "lock")
             refreshCardsAndPreview()
             Toast.makeText(this, "Lock video cleared", Toast.LENGTH_SHORT).show()
         }
         btnClearHome.setOnClickListener {
             releasePreviewPlayer()
             File(filesDir, "home_video.mp4").delete()
+            VideoCropConfig.reset(this, "home")
             refreshCardsAndPreview()
             Toast.makeText(this, "Home video cleared", Toast.LENGTH_SHORT).show()
+        }
+
+        btnCropLock.setOnClickListener {
+            startActivity(Intent(this, VideoCropActivity::class.java).apply { putExtra("target", "lock") })
+        }
+        btnCropHome.setOnClickListener {
+            startActivity(Intent(this, VideoCropActivity::class.java).apply { putExtra("target", "home") })
         }
 
         findViewById<TextView>(R.id.btnLiveHomeTextPill).setOnClickListener {
@@ -174,6 +186,7 @@ class LiveVideoActivity : AppCompatActivity() {
             lifecycleScope.launch {
                 withContext(Dispatchers.IO) {
                     lockFile.copyTo(File(filesDir, "home_video.mp4"), overwrite = true)
+                    VideoCropConfig.copy(this@LiveVideoActivity, "lock", "home")
                 }
                 refreshCardsAndPreview()
                 Toast.makeText(this@LiveVideoActivity, "Mirrored Lock Video → Home Video!", Toast.LENGTH_SHORT).show()
@@ -235,12 +248,14 @@ class LiveVideoActivity : AppCompatActivity() {
                 ivLockThumb.setImageBitmap(lockInfo.first)
                 lockEmptyHint.visibility = View.GONE
                 btnClearLock.visibility = View.VISIBLE
+                btnCropLock.visibility = View.VISIBLE
                 tvLockMeta.text = "▶ ${lockInfo.second}"
                 tvLockMeta.visibility = View.VISIBLE
             } else {
                 ivLockThumb.setImageDrawable(null)
                 lockEmptyHint.visibility = View.VISIBLE
                 btnClearLock.visibility = View.GONE
+                btnCropLock.visibility = View.GONE
                 tvLockMeta.visibility = View.GONE
             }
 
@@ -248,10 +263,12 @@ class LiveVideoActivity : AppCompatActivity() {
                 ivHomeThumb.setImageBitmap(homeInfo.first)
                 homeEmptyHint.visibility = View.GONE
                 btnClearHome.visibility = View.VISIBLE
+                btnCropHome.visibility = View.VISIBLE
             } else {
                 ivHomeThumb.setImageDrawable(null)
                 homeEmptyHint.visibility = View.VISIBLE
                 btnClearHome.visibility = View.GONE
+                btnCropHome.visibility = View.GONE
             }
 
             startLiveCardPreview()
@@ -307,7 +324,8 @@ class LiveVideoActivity : AppCompatActivity() {
                     isLooping = true
                     setVolume(0f, 0f)
                     setOnVideoSizeChangedListener { _, vw, vh ->
-                        applyCenterCropTransform(targetView, vw, vh)
+                        val vCrop = VideoCropConfig.load(this@LiveVideoActivity, chosenTarget)
+                        vCrop.applyToTextureView(targetView, vw, vh)
                     }
                     setOnPreparedListener { mp -> mp.start() }
                     prepareAsync()

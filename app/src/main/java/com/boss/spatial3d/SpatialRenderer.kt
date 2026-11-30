@@ -78,8 +78,10 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
     private var screenRatio = 0.46f
     private var lockRatio = 0.46f
     private var homeRatio = 0.46f
-    private var lockVideoRatio = 0.46f
-    private var homeVideoRatio = 0.46f
+    private var lockVideoW = 1080; private var lockVideoH = 1920
+    private var homeVideoW = 1080; private var homeVideoH = 1920
+    @Volatile private var lockVideoCrop = VideoCropConfig()
+    @Volatile private var homeVideoCrop = VideoCropConfig()
     private var lastTimeKey = ""
 
     private val quadVertices: FloatBuffer = ByteBuffer.allocateDirect(16 * 4)
@@ -314,12 +316,18 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         uniform float uIntensity;
         uniform float uZoom;
         uniform float uClockAlpha;
+        uniform float uCropZoom;
+        uniform vec2 uCropPan;
+        uniform vec2 uCropRot;
+        uniform float uCropFlip;
         varying vec2 vScreenUV;
 
         void main() {
-            vec2 texUV = (vScreenUV - 0.5) * uScale + 0.5;
-            vec2 uv = (texUV - 0.5) / uZoom + 0.5;
-            vec2 vidUV = clamp(uv + uOffset * vec2(uIntensity * 0.35, uIntensity * 0.22), 0.001, 0.999);
+            vec2 p = (vScreenUV - 0.5 - uCropPan) / (uZoom * uCropZoom);
+            p *= uScale;
+            p.x *= uCropFlip;
+            vec2 rotP = vec2(p.x * uCropRot.x - p.y * uCropRot.y, p.x * uCropRot.y + p.y * uCropRot.x);
+            vec2 vidUV = clamp(rotP + 0.5 + uOffset * vec2(uIntensity * 0.35, uIntensity * 0.22), 0.001, 0.999);
             vec2 clockUV = clamp(vScreenUV - uOffset * vec2(uIntensity * 0.16, uIntensity * 0.10), 0.001, 0.999);
 
             vec3 bgColor = texture2D(uVideoBg, vidUV).rgb;
@@ -461,16 +469,27 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             }
 
             val curTexId = if (useHomeSlot) homeVideoTexId else lockVideoTexId
-            val curRatio = if (useHomeSlot) homeVideoRatio else lockVideoRatio
+            val curW = if (useHomeSlot) homeVideoW else lockVideoW
+            val curH = if (useHomeSlot) homeVideoH else lockVideoH
+            val crop = (if (useHomeSlot) homeVideoCrop else lockVideoCrop).clamped(curW, curH, screenRatio)
+            val curRatio = crop.effectiveRatio(curW, curH)
 
             GLES20.glUseProgram(videoProgram)
             val scaleX = if (curRatio > screenRatio) screenRatio / curRatio else 1f
             val scaleY = if (curRatio < screenRatio) curRatio / screenRatio else 1f
+            val rad = Math.toRadians(-crop.rotDeg.toDouble())
+            val cosA = kotlin.math.cos(rad).toFloat()
+            val sinA = kotlin.math.sin(rad).toFloat()
+
             bindQuad(videoProgram)
             GLES20.glUniform2f(GLES20.glGetUniformLocation(videoProgram, "uScale"), scaleX, scaleY)
             GLES20.glUniform2f(GLES20.glGetUniformLocation(videoProgram, "uOffset"), tiltX, tiltY)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uIntensity"), intensity)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uZoom"), effectiveZoom)
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uCropZoom"), crop.zoom)
+            GLES20.glUniform2f(GLES20.glGetUniformLocation(videoProgram, "uCropPan"), crop.panX, crop.panY)
+            GLES20.glUniform2f(GLES20.glGetUniformLocation(videoProgram, "uCropRot"), cosA, sinA)
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uCropFlip"), if (crop.flipH) -1f else 1f)
             val vidClockAlpha = if (vidOnHome) 1f else clockAlpha
             val vidBehindTex = if (vidOnHome) homeTextures[3] else lockTextures[3]
             val vidFrontTex = if (vidOnHome) homeTextures[4] else lockTextures[4]
@@ -601,7 +620,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
                     setSurface(lockVideoSurface)
                     isLooping = true
                     setVolume(0f, 0f)
-                    setOnVideoSizeChangedListener { _, vw, vh -> if (vw > 0 && vh > 0) lockVideoRatio = vw.toFloat() / vh.toFloat() }
+                    setOnVideoSizeChangedListener { _, vw, vh -> if (vw > 0 && vh > 0) { lockVideoW = vw; lockVideoH = vh } }
                     prepare()
                 }
             } catch (_: Throwable) {
@@ -616,7 +635,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
                     setSurface(homeVideoSurface)
                     isLooping = true
                     setVolume(0f, 0f)
-                    setOnVideoSizeChangedListener { _, vw, vh -> if (vw > 0 && vh > 0) homeVideoRatio = vw.toFloat() / vh.toFloat() }
+                    setOnVideoSizeChangedListener { _, vw, vh -> if (vw > 0 && vh > 0) { homeVideoW = vw; homeVideoH = vh } }
                     prepare()
                 }
             } catch (_: Throwable) {
@@ -630,6 +649,8 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             return
         }
 
+        lockVideoCrop = VideoCropConfig.load(context, "lock")
+        homeVideoCrop = VideoCropConfig.load(context, "home")
         val wantHome = (targetTransition > 0.5f && useSeparateHomeVideo && homeMediaPlayer != null) || lockMediaPlayer == null
         syncActiveVideoPlayback(wantHome)
     }

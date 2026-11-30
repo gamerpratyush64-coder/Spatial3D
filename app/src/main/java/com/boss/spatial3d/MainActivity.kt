@@ -288,11 +288,16 @@ class MainActivity : AppCompatActivity() {
 
         val infoText = TextView(this).apply {
             text = """
-                Spatial3D • Version 4.9.5
+                Spatial3D • Version 4.9.6
                 Developer: dev.pr@tyush.404
                 Engine: OpenGL ES 2.0 + ONNX Neural AI (RMBG-1.4 & MI-GAN)
 
-                ━━ v4.9.5 (Current) ━━
+                ━━ v4.9.6 (Current) ━━
+                • Added Interactive Live Video Crop & Adjust Studio (auto-opens after picking a Lock/Home video, or tap ✂ Crop on either card)
+                • Zero-loss GPU video framing: 2-finger pinch zoom (100%–350%), drag pan, Rule-of-Thirds screen frame, 90° Rotate, Horizontal Flip, and Reset — instant save with zero re-encoding lag or extra RAM
+                • Separate saved video crop per Lockscreen and Homescreen slot (also synced by Mirror Lock → Home)
+
+                ━━ v4.9.5 ━━
                 • Added dedicated Live Wallpapers Studio window (tap Live Video tile) with side-by-side Lock & Home video preview cards matching the static Personalize UI
                 • Added Separate Lock & Home Live Video support (Dual Video Mode): plays different looping videos on Lockscreen and Homescreen with automatic single-decoder pausing
                 • Added Mirror Lock → Home, clear slot buttons, Clock & Text shortcut over Lock/Home video, and 1-tap Switch Back to Static 3D

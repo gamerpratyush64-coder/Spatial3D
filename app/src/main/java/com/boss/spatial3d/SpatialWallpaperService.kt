@@ -257,7 +257,9 @@ class SpatialWallpaperService : WallpaperService() {
             val v = File(dir, "bg_video.mp4").lastModified()
             val hv = File(dir, "home_video.mp4").lastModified()
             val sepVid = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).getBoolean("use_separate_home_video", true)
-            return "$useVideo|$sepVid|$antiShimmer|$liteMask|$lowRam|$resScalePct|$useSeparateHome|$p|$d|$b|$hp|$hd|$hb|$v|$hv"
+            val lvc = VideoCropConfig.load(applicationContext, "lock").signature()
+            val hvc = VideoCropConfig.load(applicationContext, "home").signature()
+            return "$useVideo|$sepVid|$lvc|$hvc|$antiShimmer|$liteMask|$lowRam|$resScalePct|$useSeparateHome|$p|$d|$b|$hp|$hd|$hb|$v|$hv"
         }
 
         private fun computeOverlaySignature(): String {
