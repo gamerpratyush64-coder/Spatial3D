@@ -397,9 +397,10 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
                 float m0 = sampleMaskTexAA(uVideoMask, vidUV);
                 if (uMaskBlend > 0.005) {
                     float m1 = sampleMaskTexAA(uVideoMaskNext, vidUV);
-                    fgAlpha = mix(m0, m1, uMaskBlend);
+                    // Crisp thresholded temporal interpolation prevents translucent ghosting/flashing over moving subjects
+                    fgAlpha = smoothstep(0.36, 0.64, mix(m0, m1, uMaskBlend));
                 } else {
-                    fgAlpha = m0;
+                    fgAlpha = smoothstep(0.30, 0.70, m0);
                 }
             }
             vec3 afterDepth = mix(withBehind, vidColor, fgAlpha);
@@ -641,9 +642,9 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
                         }
                     } else if (
                         preventVideoPause &&
-                        (nowMs - videoResumedAtMs) > 650L &&
-                        (nowMs - lastVideoFrameArrivalMs) > 650L &&
-                        (nowMs - lastWatchdogRecoverMs) > 1800L
+                        (nowMs - videoResumedAtMs) > 1350L &&
+                        (nowMs - lastVideoFrameArrivalMs) > 1350L &&
+                        (nowMs - lastWatchdogRecoverMs) > 2500L
                     ) {
                         // Frame-Heartbeat Watchdog: MediaCodec stalled after app exit/unlock -> rebuild cleanly!
                         lastWatchdogRecoverMs = nowMs
@@ -702,7 +703,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             var maskBlend = 0f
 
             if (depthEffectEnabled && dynamicVideoTracking && seq != null && seq.buffers.isNotEmpty()) {
-                val posMs = try { (activeMediaPlayer?.currentPosition ?: 0).toLong() } catch (_: Throwable) { 0L }
+                val posMs = try { (activeMediaPlayer?.currentPosition ?: 0).toLong() + 75L } catch (_: Throwable) { 0L }
                 val (idx0, idx1, blend) = findSequenceFramePair(seq, posMs)
                 if (seq.uploadedIdxA != idx0) {
                     uploadLuminanceSubImage(texA, seq.width, seq.height, seq.buffers[idx0])

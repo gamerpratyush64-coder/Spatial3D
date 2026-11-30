@@ -200,10 +200,10 @@ object DepthGenerator {
         }
 
         val lowRam = AppThemeConfig.isLowRamMode(context)
-        val maxFrames = if (lowRam) 10 else 20
-        val stepMs = if (lowRam) 340L else 210L
-        val frameCount = min(maxFrames, max(4, (durationMs / stepMs).toInt()))
-        val seqMaxDim = if (lowRam) 288 else 384
+        val maxFrames = if (lowRam) 18 else 45
+        val stepMs = if (lowRam) 220L else 135L
+        val frameCount = min(maxFrames, max(6, (durationMs / stepMs).toInt()))
+        val seqMaxDim = if (lowRam) 256 else 320
 
         val seqDir = getVideoFramesDir(context, target)
         seqDir.deleteRecursively()
@@ -229,6 +229,11 @@ object DepthGenerator {
 
         var savedCount = 0
         val validTimes = ArrayList<Long>(frameCount)
+        val rawSeqMasks = ArrayList<ByteArray>(frameCount)
+        var prevValidMask: ByteArray? = null
+        var prevFgPixels = 0
+        var seqMaskW = 0
+        var seqMaskH = 0
 
         try {
             for (idx in 0 until frameCount) {
@@ -280,15 +285,33 @@ object DepthGenerator {
                     rawFrame
                 }
 
-                val frameMask = segmentVideoFrameFast(context, smallFrame, mlSegmenter)
+                val rawMask = segmentVideoFrameFast(context, smallFrame, mlSegmenter)
                 if (!smallFrame.isRecycled) smallFrame.recycle()
 
-                if (frameMask != null) {
-                    val outMaskFile = File(seqDir, String.format(java.util.Locale.US, "mask_%02d.png", savedCount))
-                    saveBitmap(frameMask, outMaskFile)
-                    if (!frameMask.isRecycled) frameMask.recycle()
-                    validTimes.add(tMs)
-                    savedCount++
+                if (rawMask != null) {
+                    val lumBytes = extractCrispLuminanceMask(rawMask)
+                    val mw = rawMask.width
+                    val mh = rawMask.height
+                    if (!rawMask.isRecycled) rawMask.recycle()
+
+                    // Dropout / Blink Guard: if ML Kit suddenly loses the biker on a dark/flashy frame
+                    // (<25% of previous valid subject pixels), reuse previous frame's mask to prevent clock flashes!
+                    var fgPixels = 0
+                    for (b in lumBytes) if ((b.toInt() and 0xFF) >= 128) fgPixels++
+                    val finalBytes = if (prevValidMask != null && prevFgPixels > (mw * mh / 80) && fgPixels < (prevFgPixels * 0.25f)) {
+                        prevValidMask!!.copyOf()
+                    } else {
+                        prevValidMask = lumBytes
+                        prevFgPixels = fgPixels
+                        lumBytes
+                    }
+
+                    if (seqMaskW == 0) { seqMaskW = mw; seqMaskH = mh }
+                    if (mw == seqMaskW && mh == seqMaskH) {
+                        rawSeqMasks.add(finalBytes)
+                        validTimes.add(tMs)
+                        savedCount++
+                    }
                 }
 
                 onProgress?.invoke(((idx + 1) * 100) / frameCount)
@@ -299,13 +322,55 @@ object DepthGenerator {
             OnnxAiEngine.releaseSessions()
         }
 
-        if (savedCount > 0) {
+        // 3-Frame Temporal Median Filter: eliminates single-frame flicker/flashes while preserving smooth motion!
+        if (savedCount > 0 && seqMaskW > 0 && seqMaskH > 0) {
+            val nPx = seqMaskW * seqMaskH
+            val outPixels = IntArray(nPx)
+            for (i in 0 until savedCount) {
+                val cur = rawSeqMasks[i]
+                val prev = rawSeqMasks[if (i == 0) savedCount - 1 else i - 1]
+                val next = rawSeqMasks[if (i == savedCount - 1) 0 else i + 1]
+                for (p in 0 until nPx) {
+                    val a = prev[p].toInt() and 0xFF
+                    val b = cur[p].toInt() and 0xFF
+                    val c = next[p].toInt() and 0xFF
+                    // Median of 3 values removes isolated 1-frame spikes or dropouts completely
+                    val med = max(min(a, b), min(max(a, b), c))
+                    outPixels[p] = Color.rgb(med, med, med)
+                }
+                val bmp = Bitmap.createBitmap(seqMaskW, seqMaskH, Bitmap.Config.ARGB_8888).apply {
+                    setPixels(outPixels, 0, seqMaskW, 0, 0, seqMaskW, seqMaskH)
+                }
+                val outMaskFile = File(seqDir, String.format(java.util.Locale.US, "mask_%02d.png", i))
+                saveBitmap(bmp, outMaskFile)
+                bmp.recycle()
+            }
             val metaFile = File(seqDir, "meta.txt")
             val timesCsv = validTimes.joinToString(",")
             metaFile.writeText("durationMs=$durationMs\ncount=$savedCount\ntimes=$timesCsv\n")
         }
 
         savedCount > 0 || dOut.exists()
+    }
+
+    private fun extractCrispLuminanceMask(maskBmp: Bitmap): ByteArray {
+        val w = maskBmp.width
+        val h = maskBmp.height
+        val n = w * h
+        val px = IntArray(n)
+        maskBmp.getPixels(px, 0, w, 0, 0, w, h)
+        val out = ByteArray(n)
+        for (i in 0 until n) {
+            val r = (px[i] shr 16) and 0xFF
+            // Crisp S-curve: drops faint background haze (<76) to 0 and locks solid subject (>145) to 255
+            val v = when {
+                r <= 76 -> 0
+                r >= 145 -> 255
+                else -> ((r - 76) * 255) / 69
+            }
+            out[i] = v.toByte()
+        }
+        return out
     }
 
     private suspend fun segmentVideoFrameFast(

@@ -420,14 +420,14 @@ class SettingsActivity : AppCompatActivity() {
         root.addView(btnReprocess)
         root.addView(btnDeleteModels)
 
-        val dlg = AlertDialog.Builder(this)
+        val dlg = AppThemeConfig.stylePopupDialog(this, AlertDialog.Builder(this)
             .setTitle("Pro AI Modules (ONNX)")
             .setView(ScrollView(this).apply { addView(root) })
             .setNegativeButton("Done", null)
-            .create()
+            .create())
 
         btnDeleteModels.setOnClickListener {
-            AlertDialog.Builder(this)
+            AppThemeConfig.stylePopupDialog(this, AlertDialog.Builder(this)
                 .setTitle("Delete Pro AI Models?")
                 .setMessage("This will permanently remove the downloaded RMBG-1.4 and MI-GAN model files (~72 MB).\n\nTip: You can also just toggle a module OFF above to keep it saved.")
                 .setNegativeButton("Cancel", null)
@@ -436,7 +436,7 @@ class SettingsActivity : AppCompatActivity() {
                     refreshStatus()
                     Toast.makeText(this, "AI models deleted (~72 MB freed)", Toast.LENGTH_SHORT).show()
                 }
-                .show()
+                .create()).show()
         }
 
         btnDownloadAll.setOnClickListener {

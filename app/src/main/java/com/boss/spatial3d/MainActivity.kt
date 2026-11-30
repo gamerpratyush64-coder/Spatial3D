@@ -297,11 +297,15 @@ class MainActivity : AppCompatActivity() {
 
         val infoText = TextView(this).apply {
             text = """
-                Spatial3D • Version 5.2
+                Spatial3D • Version 5.3
                 Developer: dev.pr@tyush.404
                 Engine: OpenGL ES 2.0 + ONNX Neural AI (RMBG-1.4 & MI-GAN)
 
-                ━━ v5.2 (Current) ━━
+                ━━ v5.3 (Current) ━━
+                • Fixed Live Video depth flickering, translucent ghosting & unknown flashes: increased motion tracking density up to 45 keyframes (135ms step), added 3-frame temporal median anti-flicker filter + dark-frame dropout guard, added crisp thresholded GPU blending + 75ms playback lookahead, and relaxed watchdog to 1350ms so loop wraps never flash
+                • Replaced stock flat gray popup dialogs (Magic Mask chooser, Transitions, AOD, About, Pro AI, Remove OS Clock) with Spatial3D v5.3 dark rounded Material You cards & pill buttons
+
+                ━━ v5.2 ━━
                 • Added Real-Time Dynamic Motion Depth Tracking for Live Video wallpapers: tracks moving bikers, cars, and subjects across the entire video loop using a multi-keyframe AI depth sequence synced to MediaPlayer playback with 60 FPS temporal cross-fading so Clock Faces & Custom Text dynamically tuck behind moving objects
                 • Auto-upgrades existing Lock & Home live videos in the background + added "Dynamic Motion Tracking" toggle and "↻ Re-Track Moving Subject Across Video" button in Live Video Settings
 
@@ -504,7 +508,7 @@ class MainActivity : AppCompatActivity() {
             .setTitle("Spatial3D Info & Changelog")
             .setView(scroll)
             .setPositiveButton("Close", null)
-            .show()
+            .create()).show()
     }
 
 
@@ -1116,15 +1120,127 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Pick a Lockscreen or Homescreen photo first!", Toast.LENGTH_SHORT).show()
             return
         }
-        val options = arrayOf("Lockscreen Wallpaper Mask", "Homescreen Wallpaper Mask")
-        AlertDialog.Builder(this)
-            .setTitle("Select Wallpaper for Magic Mask")
-            .setItems(options) { _, which ->
-                val target = if (which == 1) "home" else "lock"
-                startActivity(Intent(this, MaskEditorActivity::class.java).apply { putExtra("target", target) })
+        val pal = AppThemeConfig.getPalette(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(18), dp(18), dp(16))
+        }
+
+        root.addView(TextView(this).apply {
+            text = "MAGIC MASK"
+            textSize = 11f
+            letterSpacing = 0.08f
+            setTextColor(pal.accent)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding(dp(4), 0, 0, dp(4))
+        })
+        root.addView(TextView(this).apply {
+            text = "Select Wallpaper Mask"
+            textSize = 19f
+            setTextColor(Color.WHITE)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding(dp(4), 0, 0, dp(14))
+        })
+
+        var dialogRef: AlertDialog? = null
+
+        fun addOptionCard(title: String, subtitle: String, iconRes: Int, onClick: () -> Unit) {
+            val card = MaterialCardView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(10) }
+                radius = dp(18).toFloat()
+                setCardBackgroundColor(Color.parseColor("#20212A"))
+                strokeWidth = dp(1)
+                strokeColor = Color.parseColor("#2F313D")
+                cardElevation = 0f
+                setOnClickListener {
+                    dialogRef?.dismiss()
+                    onClick()
+                }
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(13), dp(14), dp(13))
+            }
+            row.addView(ImageView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(12) }
+                setImageResource(iconRes)
+                imageTintList = ColorStateList.valueOf(pal.accent)
+            })
+            val col = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            col.addView(TextView(this).apply {
+                text = title
+                textSize = 14.5f
+                setTextColor(Color.WHITE)
+                setTypeface(null, android.graphics.Typeface.BOLD)
+            })
+            col.addView(TextView(this).apply {
+                text = subtitle
+                textSize = 11.5f
+                setTextColor(Color.parseColor("#A0ABC0"))
+                setPadding(0, dp(2), 0, 0)
+            })
+            row.addView(col)
+            row.addView(TextView(this).apply {
+                text = "›"
+                textSize = 20f
+                setTextColor(Color.parseColor("#7D8296"))
+            })
+            card.addView(row)
+            root.addView(card)
+        }
+
+        addOptionCard(
+            "Lockscreen Wallpaper Mask",
+            "Edit AI cutout & depth edges for Lockscreen",
+            R.drawable.ic_oos_magic
+        ) {
+            startActivity(Intent(this, MaskEditorActivity::class.java).apply { putExtra("target", "lock") })
+        }
+
+        addOptionCard(
+            "Homescreen Wallpaper Mask",
+            "Edit AI cutout & depth edges for Homescreen",
+            R.drawable.ic_oos_behind
+        ) {
+            startActivity(Intent(this, MaskEditorActivity::class.java).apply { putExtra("target", "home") })
+        }
+
+        if (File(filesDir, "bg_video.mp4").exists() || File(filesDir, "home_video.mp4").exists()) {
+            addOptionCard(
+                "Live Video Depth Mask",
+                "Open Live Video Settings to track or edit video mask",
+                R.drawable.ic_oos_video
+            ) {
+                startActivity(Intent(this, LiveVideoActivity::class.java))
+            }
+        }
+
+        val btnCancel = MaterialButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46)).apply {
+                topMargin = dp(4)
+            }
+            text = "Cancel"
+            textSize = 13.5f
+            cornerRadius = dp(23)
+            backgroundTintList = ColorStateList.valueOf(Color.parseColor("#23242C"))
+            setTextColor(Color.parseColor("#E6E1E5"))
+            setOnClickListener { dialogRef?.dismiss() }
+        }
+        root.addView(btnCancel)
+
+        val dlg = AppThemeConfig.stylePopupDialog(
+            this,
+            AlertDialog.Builder(this).setView(root).create()
+        )
+        dialogRef = dlg
+        dlg.show()
     }
 
     private fun showAodDialog() {
@@ -1245,7 +1361,7 @@ class MainActivity : AppCompatActivity() {
         timeoutBtns.forEach { (b, sec) -> b.setOnClickListener { cfg = cfg.copy(timeoutSec = sec); syncButtons() } }
         syncButtons()
 
-        AlertDialog.Builder(this)
+        AppThemeConfig.stylePopupDialog(this, AlertDialog.Builder(this)
             .setTitle("Always-On Display (OLED & LCD)")
             .setView(root)
             .setPositiveButton("Save AOD") { _, _ ->
@@ -1259,7 +1375,7 @@ class MainActivity : AppCompatActivity() {
                 startActivity(Intent(this, AodActivity::class.java))
             }
             .setNegativeButton("Cancel", null)
-            .show()
+            .create()).show()
     }
 
     private fun applyAodServiceState(cfg: AodConfig) {
@@ -1352,7 +1468,7 @@ class MainActivity : AppCompatActivity() {
         }
         rebuildChips()
 
-        AlertDialog.Builder(this)
+        AppThemeConfig.stylePopupDialog(this, AlertDialog.Builder(this)
             .setTitle("Lock → Home Transition")
             .setView(root)
             .setPositiveButton("Save Transition") { _, _ ->

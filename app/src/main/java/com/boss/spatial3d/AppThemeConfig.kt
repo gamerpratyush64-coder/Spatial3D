@@ -5,6 +5,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
@@ -266,6 +267,29 @@ object AppThemeConfig {
      * Clean, structured, card-based list of all ways to remove the native OS lockscreen clock
      * (device-specific steps, System Settings, Non-Root ADB/Shizuku, Root su force-hide/restore, and Zero-Overlap mode).
      */
+
+    /**
+     * Styles any AlertDialog into Spatial3D v5's dark rounded Material You / Android 17 popup card
+     * (#16171C surface, 24dp corners, #2E303B hairline stroke, and accented action buttons).
+     */
+    fun stylePopupDialog(context: Context, dialog: AlertDialog): AlertDialog {
+        val pal = getPalette(context)
+        val density = context.resources.displayMetrics.density
+        val bg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 24f * density
+            setColor(Color.parseColor("#16171C"))
+            setStroke((1f * density).toInt().coerceAtLeast(1), Color.parseColor("#2E303B"))
+        }
+        dialog.setOnShowListener {
+            dialog.window?.setBackgroundDrawable(bg)
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(pal.accent)
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(Color.parseColor("#A0ABC0"))
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setTextColor(pal.accent)
+        }
+        return dialog
+    }
+
     fun showRemoveOsClockDialog(
         activity: Activity,
         onUseOsClockInstead: (() -> Unit)? = null
@@ -488,7 +512,7 @@ object AppThemeConfig {
         if (onUseOsClockInstead != null) {
             builder.setNeutralButton("Use OS Clock Instead") { _, _ -> onUseOsClockInstead() }
         }
-        builder.show()
+        stylePopupDialog(activity, builder.create()).show()
     }
 
     fun getAdbForceHideCommand(): String =
