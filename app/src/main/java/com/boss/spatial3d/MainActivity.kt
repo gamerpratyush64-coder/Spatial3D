@@ -288,11 +288,15 @@ class MainActivity : AppCompatActivity() {
 
         val infoText = TextView(this).apply {
             text = """
-                Spatial3D • Version 4.9.7
+                Spatial3D • Version 4.9.8
                 Developer: dev.pr@tyush.404
                 Engine: OpenGL ES 2.0 + ONNX Neural AI (RMBG-1.4 & MI-GAN)
 
-                ━━ v4.9.7 (Current) ━━
+                ━━ v4.9.8 (Current) ━━
+                • Fixed Live Video wallpaper staying paused/frozen when backing out of apps
+                • Enabled preserveEGLContextOnPause, GL-thread-safe video resume, activeVideoSlot reset on pause, and automatic MediaPlayer decoder recovery if another app reclaimed the hardware video decoder
+
+                ━━ v4.9.7 ━━
                 • Fixed Clock & Custom Text 3D Depth Effect in Live Video wallpapers: automatically extracts a video keyframe and generates an AI subject depth mask (RMBG-1.4 / ML Kit) so Behind-Subject clocks and text tuck cleanly behind the live moving video subject
                 • Added ⊞ Depth buttons on Lock & Home video cards to refine live video masks directly in Magic Mask (with instant save and zero inpaint lag)
                 • Updated Clock Studio to preview live video depth occlusion in real time

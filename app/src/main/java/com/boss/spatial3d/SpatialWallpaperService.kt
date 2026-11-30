@@ -234,6 +234,7 @@ class SpatialWallpaperService : WallpaperService() {
 
             glSurfaceView = WallpaperGLSurfaceView(applicationContext).apply {
                 setEGLContextClientVersion(2)
+                preserveEGLContextOnPause = true
                 setRenderer(renderer)
                 renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
             }
@@ -349,10 +350,13 @@ class SpatialWallpaperService : WallpaperService() {
                     smoothX = 0f; smoothY = 0f; lastRenderedX = 0f; lastRenderedY = 0f
                     renderer.tiltX = 0f; renderer.tiltY = 0f
                 }
-                renderer.resumeVideo()
+                renderer.isSurfaceVisible = true
                 if (isGlPaused) {
                     isGlPaused = false
                     glSurfaceView?.onResume()
+                }
+                glSurfaceView?.queueEvent {
+                    renderer.resumeVideo()
                 }
                 glSurfaceView?.requestRender()
 
@@ -364,6 +368,7 @@ class SpatialWallpaperService : WallpaperService() {
                 mainHandler.removeCallbacks(secondTickRunnable)
                 setRenderBoost(false)
                 sensorManager.unregisterListener(this)
+                renderer.isSurfaceVisible = false
                 renderer.pauseVideo()
 
                 if (!powerManager.isInteractive || keyguardManager.isKeyguardLocked) {
