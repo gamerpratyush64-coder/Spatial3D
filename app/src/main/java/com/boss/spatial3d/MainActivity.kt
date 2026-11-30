@@ -306,11 +306,15 @@ class MainActivity : AppCompatActivity() {
 
         val infoText = TextView(this).apply {
             text = """
-                Spatial3D • Version 5.4
+                Spatial3D • Version 5.5
                 Developer: dev.pr@tyush.404
                 Engine: OpenGL ES 2.0 + ONNX Neural AI (RMBG-1.4 & MI-GAN)
 
-                ━━ v5.4 (Current) ━━
+                ━━ v5.5 (Current) ━━
+                • Device-Specific Video Refresh Rate Slider: auto-detects each phone's maximum display refresh rate (60Hz → max 60 FPS, 90Hz → max 90 FPS, 120Hz → max 120 FPS, 144Hz → max 144 FPS) and hints Surface.setFrameRate() on Android 11+
+                • Unified v5.x Material You theming across every screen, new v5.4/v5.5 control, Recent Packages, Always-On Display, and Unlock Transitions dialogs + fixed multi-switch accent re-tinting
+
+                ━━ v5.4 ━━
                 • Added Recent Live Video Packages in Live Video Settings (save Lock + Home video combos with crops & depth masks; tap to apply, hold to delete)
                 • Added Video Refresh Rate / Battery Saver slider (15 / 24 / 30 / 45 / 60 FPS) and Battery Saver Detection ON/OFF toggle (auto-pauses live video when Android Battery Saver is active)
                 • Fixed AOD 30-second cycling loop (Auto-Off now enters pure-black sleep, clears KEEP_SCREEN_ON without flashing the Lockscreen, and suppresses AOD relaunch until unlock)
@@ -1316,7 +1320,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val tvBrightVal = TextView(this).apply {
-            text = "${cfg.brightnessPct}%"; textSize = 12f; setTextColor(Color.parseColor("#E8A87C"))
+            text = "${cfg.brightnessPct}%"; textSize = 12f; setTextColor(AppThemeConfig.getPalette(this@MainActivity).accent)
         }
         brightRow.addView(tvBrightLabel); brightRow.addView(tvBrightVal)
         root.addView(brightRow)
@@ -1354,15 +1358,27 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(timeoutRow)
 
+        val aodPal = AppThemeConfig.getPalette(this)
+        AppThemeConfig.applyToViewTree(this, root)
+
         fun syncButtons() {
-            val active = ColorStateList.valueOf(Color.parseColor("#E8A87C"))
-            val blue = ColorStateList.valueOf(Color.parseColor("#0284C7"))
-            val off = ColorStateList.valueOf(Color.parseColor("#2C2C2E"))
+            val active = ColorStateList.valueOf(aodPal.accent)
+            val off = ColorStateList.valueOf(Color.parseColor("#23242C"))
+            val onTxt = aodPal.onAccent
+            val offTxt = Color.parseColor("#E6E1E5")
             btnClockOnly.backgroundTintList = if (!cfg.fullScreen) active else off
+            btnClockOnly.setTextColor(if (!cfg.fullScreen) onTxt else offTxt)
             btnFullScreen.backgroundTintList = if (cfg.fullScreen) active else off
-            btnOled.backgroundTintList = if (cfg.panelMode == 0) blue else off
-            btnLcd.backgroundTintList = if (cfg.panelMode == 1) blue else off
-            timeoutBtns.forEach { (b, sec) -> b.backgroundTintList = if (cfg.timeoutSec == sec) active else off }
+            btnFullScreen.setTextColor(if (cfg.fullScreen) onTxt else offTxt)
+            btnOled.backgroundTintList = if (cfg.panelMode == 0) active else off
+            btnOled.setTextColor(if (cfg.panelMode == 0) onTxt else offTxt)
+            btnLcd.backgroundTintList = if (cfg.panelMode == 1) active else off
+            btnLcd.setTextColor(if (cfg.panelMode == 1) onTxt else offTxt)
+            timeoutBtns.forEach { (b, sec) ->
+                val sel = cfg.timeoutSec == sec
+                b.backgroundTintList = if (sel) active else off
+                b.setTextColor(if (sel) onTxt else offTxt)
+            }
         }
 
         btnClockOnly.setOnClickListener { cfg = cfg.copy(fullScreen = false); syncButtons() }
@@ -1433,7 +1449,8 @@ class MainActivity : AppCompatActivity() {
         scroll.addView(chipRow); root.addView(scroll)
 
         val speedRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(14), 0, dp(4)) }
-        val tvSpeedVal = TextView(this).apply { text = "${cfg.durationMs} ms"; textSize = 12f; setTextColor(Color.parseColor("#E8A87C")) }
+        val trPal = AppThemeConfig.getPalette(this)
+        val tvSpeedVal = TextView(this).apply { text = "${cfg.durationMs} ms"; textSize = 12f; setTextColor(trPal.accent) }
         speedRow.addView(TextView(this).apply {
             text = "Animation Speed (Duration)"; textSize = 12f; setTextColor(Color.parseColor("#A0ABC0"))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -1476,8 +1493,8 @@ class MainActivity : AppCompatActivity() {
                 val selected = cfg.customId == null && cfg.mode == idx
                 chipRow.addView(MaterialButton(this).apply {
                     layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(38)).apply { marginEnd = dp(8) }
-                    text = name; textSize = 11f; setTextColor(Color.WHITE); cornerRadius = dp(12)
-                    backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (selected) "#E8A87C" else "#2C2C2E"))
+                    text = name; textSize = 11f; setTextColor(if (selected) trPal.onAccent else Color.parseColor("#E6E1E5")); cornerRadius = dp(14)
+                    backgroundTintList = ColorStateList.valueOf(if (selected) trPal.accent else Color.parseColor("#23242C"))
                     setOnClickListener { cfg = cfg.copy(mode = idx, customId = null, zoomAmount = 0.22f, slideX = 0f, slideY = 0f, blurStrength = 0.3f); rebuildChips() }
                 })
             }
@@ -1559,7 +1576,7 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(dp(122), dp(184)).apply { marginEnd = dp(12) }
                 radius = dp(20).toFloat(); cardElevation = 0f
                 strokeWidth = dp(if (isActive) 2 else 1)
-                strokeColor = Color.parseColor(if (isActive) "#E8A87C" else "#2C2C2E")
+                strokeColor = if (isActive) AppThemeConfig.getPalette(this@MainActivity).accent else Color.parseColor("#2F313D")
                 setCardBackgroundColor(Color.parseColor("#161618"))
             }
             val frame = FrameLayout(this)

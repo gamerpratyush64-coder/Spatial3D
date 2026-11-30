@@ -39,6 +39,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
     @Volatile var depthEffectEnabled = true
     @Volatile var dynamicVideoTracking = true
     @Volatile var preventVideoPause = true
+    @Volatile var displayMaxFps = 60
     @Volatile var videoTargetFps = 60
     @Volatile var isBatterySaverPaused = false
     @Volatile private var needsVideoMaskReload = false
@@ -736,9 +737,10 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uDepthEnabled"), if (depthEffectEnabled) 1f else 0f)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uAntiShimmer"), if (antiShimmerEnabled) 1f else 0f)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-            // Video Refresh Rate / Battery-Saving FPS Cap (15/24/30/45/60 FPS)
-            val fpsCap = videoTargetFps.coerceIn(15, 60)
-            if (isSurfaceVisible && !isBatterySaverPaused && fpsCap < 58) {
+            // Device-Specific Video Refresh Rate / Battery-Saving FPS Cap (up to panel max Hz: 60/90/120/144Hz)
+            val maxHz = displayMaxFps.coerceIn(60, 240)
+            val fpsCap = videoTargetFps.coerceIn(15, maxHz)
+            if (isSurfaceVisible && !isBatterySaverPaused && fpsCap < maxHz - 2) {
                 val targetMs = 1000L / fpsCap
                 val elapsed = SystemClock.uptimeMillis() - nowMs
                 val sleepMs = (targetMs - elapsed).coerceIn(0L, 66L)

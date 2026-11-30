@@ -6,6 +6,10 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.hardware.display.DisplayManager
+import android.os.Build
+import android.view.Display
+import kotlin.math.roundToInt
 import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
@@ -46,7 +50,51 @@ object AppThemeConfig {
     private const val TAG_BASE_HEIGHT_PX = 0x7F0A1102
     private const val TAG_IS_ACCENT_BTN = 0x7F0A1103
     private const val TAG_IS_CONTAINER_BTN = 0x7F0A1104
+    private const val TAG_IS_ACCENT_TEXT = 0x7F0A1105
+    private const val TAG_IS_ACCENT_ICON = 0x7F0A1106
+    private const val TAG_IS_ACCENT_BTN_ICON = 0x7F0A1107
 
+
+
+    // --- Device-Specific Display Refresh Rate Detection (60Hz / 90Hz / 120Hz / 144Hz+) ---
+    fun getDeviceMaxRefreshRate(context: Context): Int {
+        return try {
+            val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+            val display = dm?.getDisplay(Display.DEFAULT_DISPLAY)
+            var maxHz = display?.refreshRate ?: 60f
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && display != null) {
+                val modes = display.supportedModes
+                if (modes != null && modes.isNotEmpty()) {
+                    for (m in modes) {
+                        if (m.refreshRate > maxHz) maxHz = m.refreshRate
+                    }
+                }
+            }
+            maxHz.roundToInt().coerceIn(60, 240)
+        } catch (_: Throwable) {
+            60
+        }
+    }
+
+    fun getVideoFpsOptions(context: Context): IntArray {
+        val maxHz = getDeviceMaxRefreshRate(context)
+        val baseSteps = intArrayOf(15, 24, 30, 45, 60, 90, 120, 144, 165, 240)
+        val list = ArrayList<Int>()
+        for (s in baseSteps) {
+            if (s < maxHz - 2) list.add(s)
+        }
+        if (list.isEmpty() || list.last() != maxHz) {
+            list.add(maxHz)
+        }
+        return list.toIntArray()
+    }
+
+    fun getSavedVideoTargetFps(context: Context): Int {
+        val maxHz = getDeviceMaxRefreshRate(context)
+        val prefs = context.getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
+        val saved = prefs.getInt("video_target_fps", maxHz)
+        return saved.coerceIn(15, maxHz)
+    }
 
     // --- 2GB / Low-RAM Optimization Engine (Auto-enabled on <= 3.2 GB RAM phones like Galaxy A10s) ---
     fun getDeviceTotalRamGb(context: Context): Float {
@@ -184,8 +232,19 @@ object AppThemeConfig {
                         v.backgroundTintList = ColorStateList.valueOf(pal.container)
                         v.setTextColor(pal.onContainer)
                         v.iconTint = ColorStateList.valueOf(pal.onContainer)
-                    } else if (v.iconTint?.defaultColor == defaultAccent) {
-                        v.iconTint = ColorStateList.valueOf(pal.accent)
+                    } else {
+                        if (v.getTag(TAG_IS_ACCENT_BTN_ICON) == null && v.iconTint?.defaultColor == defaultAccent) {
+                            v.setTag(TAG_IS_ACCENT_BTN_ICON, true)
+                        }
+                        if (v.getTag(TAG_IS_ACCENT_BTN_ICON) == true) {
+                            v.iconTint = ColorStateList.valueOf(pal.accent)
+                        }
+                        if (v.getTag(TAG_IS_ACCENT_TEXT) == null && v.currentTextColor == defaultAccent) {
+                            v.setTag(TAG_IS_ACCENT_TEXT, true)
+                        }
+                        if (v.getTag(TAG_IS_ACCENT_TEXT) == true) {
+                            v.setTextColor(pal.accent)
+                        }
                     }
                     val lp = v.layoutParams
                     if (lp != null && lp.height > 0) {
@@ -208,15 +267,20 @@ object AppThemeConfig {
                     v.thumbTintList = ColorStateList.valueOf(pal.onContainer)
                 }
                 is ImageView -> {
-                    val tint = v.imageTintList?.defaultColor
-                    if (tint == defaultAccent) {
+                    if (v.getTag(TAG_IS_ACCENT_ICON) == null && v.imageTintList?.defaultColor == defaultAccent) {
+                        v.setTag(TAG_IS_ACCENT_ICON, true)
+                    }
+                    if (v.getTag(TAG_IS_ACCENT_ICON) == true) {
                         v.imageTintList = ColorStateList.valueOf(pal.accent)
                     }
                 }
                 is TextView -> {
                     val baseTxt = (v.getTag(TAG_BASE_TEXT_PX) as? Float) ?: v.textSize.also { v.setTag(TAG_BASE_TEXT_PX, it) }
                     v.setTextSize(TypedValue.COMPLEX_UNIT_PX, baseTxt * txtScale)
-                    if (v.currentTextColor == defaultAccent) {
+                    if (v.getTag(TAG_IS_ACCENT_TEXT) == null && v.currentTextColor == defaultAccent) {
+                        v.setTag(TAG_IS_ACCENT_TEXT, true)
+                    }
+                    if (v.getTag(TAG_IS_ACCENT_TEXT) == true) {
                         v.setTextColor(pal.accent)
                     }
                 }

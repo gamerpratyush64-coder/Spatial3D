@@ -66,7 +66,9 @@ class LiveVideoActivity : AppCompatActivity() {
     private lateinit var switchLiveShowClock: SwitchMaterial
     private lateinit var liveRecentsEmpty: TextView
     private lateinit var liveRecentsContainer: LinearLayout
-    private val fpsOptions = intArrayOf(15, 24, 30, 45, 60)
+    private lateinit var tvVideoFpsHint: TextView
+    private var deviceMaxHz = 60
+    private var fpsOptions = intArrayOf(15, 24, 30, 45, 60)
 
     private var pendingTarget = "lock"
     private var previewPlayer: MediaPlayer? = null
@@ -151,7 +153,12 @@ class LiveVideoActivity : AppCompatActivity() {
         switchDynamicTracking = findViewById(R.id.switchDynamicVideoTracking)
         tvDualHint = findViewById(R.id.tvDualVideoHint)
         tvVideoFpsValue = findViewById(R.id.tvVideoFpsValue)
+        tvVideoFpsHint = findViewById(R.id.tvVideoFpsHint)
         seekVideoFps = findViewById(R.id.seekVideoFps)
+        deviceMaxHz = AppThemeConfig.getDeviceMaxRefreshRate(this)
+        fpsOptions = AppThemeConfig.getVideoFpsOptions(this)
+        seekVideoFps.max = fpsOptions.lastIndex
+        tvVideoFpsHint.text = "Display max: ${deviceMaxHz}Hz • Steps: ${fpsOptions.joinToString(" / ")} FPS (lower saves battery)"
         switchBatterySaverDetect = findViewById(R.id.switchBatterySaverDetect)
         switchLiveShowClock = findViewById(R.id.switchLiveShowClock)
         liveRecentsEmpty = findViewById(R.id.liveRecentsEmpty)
@@ -267,8 +274,8 @@ class LiveVideoActivity : AppCompatActivity() {
         switchBatterySaverDetect.isChecked = prefs.getBoolean("video_battery_saver_detect", true)
         switchLiveShowClock.isChecked = prefs.getBoolean("clock_enabled", true)
 
-        val savedFps = prefs.getInt("video_target_fps", 60)
-        val fpsIdx = fpsOptions.indexOfFirst { it >= savedFps }.let { if (it < 0) 4 else it }
+        val savedFps = AppThemeConfig.getSavedVideoTargetFps(this)
+        val fpsIdx = fpsOptions.indexOfFirst { it >= savedFps }.let { if (it < 0) fpsOptions.lastIndex else it }
         seekVideoFps.progress = fpsIdx
         tvVideoFpsValue.text = formatFpsLabel(fpsOptions[fpsIdx])
         seekVideoFps.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -386,6 +393,9 @@ class LiveVideoActivity : AppCompatActivity() {
         findViewById<ImageView>(R.id.ivMotionTrackIcon).imageTintList = ColorStateList.valueOf(pal.accent)
         findViewById<ImageView>(R.id.ivLiveClockToggleIcon).imageTintList = ColorStateList.valueOf(pal.accent)
         tvVideoFpsValue.setTextColor(pal.accent)
+        seekVideoFps.progressTintList = ColorStateList.valueOf(pal.accent)
+        seekVideoFps.thumbTintList = ColorStateList.valueOf(pal.onContainer)
+        findViewById<MaterialButton>(R.id.btnSaveLivePackage).iconTint = ColorStateList.valueOf(pal.accent)
         findViewById<MaterialButton>(R.id.btnRetrackVideoMotion).setTextColor(pal.accent)
         btnCropLock.setTextColor(pal.accent)
         btnCropHome.setTextColor(pal.accent)
@@ -404,12 +414,15 @@ class LiveVideoActivity : AppCompatActivity() {
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
-    private fun formatFpsLabel(fps: Int): String = when (fps) {
-        15 -> "15 FPS • Ultra Saver"
-        24 -> "24 FPS • Cinema Saver"
-        30 -> "30 FPS • Balanced"
-        45 -> "45 FPS • Smooth"
-        else -> "60 FPS • Max"
+    private fun formatFpsLabel(fps: Int): String = when {
+        fps >= deviceMaxHz -> "$fps FPS • Display Max"
+        fps <= 15 -> "$fps FPS • Ultra Saver"
+        fps <= 24 -> "$fps FPS • Cinema Saver"
+        fps <= 30 -> "$fps FPS • Balanced"
+        fps <= 45 -> "$fps FPS • Smooth"
+        fps <= 60 -> "$fps FPS • Standard"
+        fps <= 90 -> "$fps FPS • High"
+        else -> "$fps FPS • Ultra"
     }
 
     private fun refreshLiveRecents() {
@@ -543,7 +556,7 @@ class LiveVideoActivity : AppCompatActivity() {
         val lockFile = File(filesDir, "bg_video.mp4")
         val homeFile = File(filesDir, "home_video.mp4")
         val isVideoActive = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).getBoolean("use_video_bg", false)
-        tvLiveModeBadge.text = if (isVideoActive) "Active • v5.4" else "Spatial3D v5.4"
+        tvLiveModeBadge.text = if (isVideoActive) "Active • v5.5" else "Spatial3D v5.5"
 
         lifecycleScope.launch {
             val lockInfo = withContext(Dispatchers.IO) { extractVideoThumbAndMeta(lockFile) }

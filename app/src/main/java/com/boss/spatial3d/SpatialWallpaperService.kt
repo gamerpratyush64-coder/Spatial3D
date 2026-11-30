@@ -312,9 +312,21 @@ class SpatialWallpaperService : WallpaperService() {
                 renderer.depthEffectEnabled = prefs.getBoolean("depth_effect_enabled", true)
                 renderer.dynamicVideoTracking = prefs.getBoolean("dynamic_video_tracking", true)
                 renderer.preventVideoPause = prefs.getBoolean("prevent_video_pause", true)
-                renderer.videoTargetFps = prefs.getInt("video_target_fps", 60).coerceIn(15, 60)
+                val maxDisplayHz = AppThemeConfig.getDeviceMaxRefreshRate(applicationContext)
+                val targetVideoFps = AppThemeConfig.getSavedVideoTargetFps(applicationContext)
+                renderer.displayMaxFps = maxDisplayHz
+                renderer.videoTargetFps = targetVideoFps
                 val detectBatterySaver = prefs.getBoolean("video_battery_saver_detect", true)
                 renderer.isBatterySaverPaused = detectBatterySaver && powerManager.isPowerSaveMode
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                    try {
+                        val hintFps = if (useVideo && !renderer.isBatterySaverPaused) targetVideoFps.toFloat() else 0f
+                        surfaceHolder?.surface?.setFrameRate(
+                            hintFps,
+                            android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT
+                        )
+                    } catch (_: Throwable) {}
+                }
                 glSurfaceView?.preserveEGLContextOnPause = prefs.getBoolean("preserve_egl_context", true)
                 renderer.antiShimmerEnabled = antiShimmer
                 renderer.liteMaskRam = liteMask
