@@ -23,7 +23,7 @@
 
         <meta-data
             android:name="spatial3d_version"
-            android:value="v4.8" />
+            android:value="v4.9" />
 
         <meta-data
             android:name="spatial3d_developer"
@@ -52,6 +52,24 @@
             android:exported="false" />
 
         <activity
+            android:name=".LockOverlayActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:showOnLockScreen="true"
+            android:showWhenLocked="true"
+            android:taskAffinity="" />
+
+        <service
+            android:name=".LockOverlayService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Lockscreen wallpaper overlay listener" />
+        </service>
+
+        <activity
             android:name=".AodActivity"
             android:excludeFromRecents="true"
             android:exported="false"
@@ -71,7 +89,7 @@
         <service
             android:name=".SpatialWallpaperService"
             android:exported="true"
-            android:label="Spatial3D v4.8 Live Wallpaper"
+            android:label="Spatial3D v4.9 Live Wallpaper"
             android:permission="android.permission.BIND_WALLPAPER">
             <intent-filter>
                 <action android:name="android.service.wallpaper.WallpaperService" />

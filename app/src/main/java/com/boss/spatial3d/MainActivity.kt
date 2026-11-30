@@ -271,6 +271,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         AppThemeConfig.applyToActivity(this)
+        LockOverlayService.sync(this)
         loadBothPreviews()
         updateDualModeBadge()
         updateTransitionBadge()
@@ -287,11 +288,16 @@ class MainActivity : AppCompatActivity() {
 
         val infoText = TextView(this).apply {
             text = """
-                Spatial3D • Version 4.8
+                Spatial3D • Version 4.9
                 Developer: Pratyush Waghmare (Boss)
                 Engine: OpenGL ES 2.0 + ONNX Neural AI (RMBG-1.4 & MI-GAN)
 
-                ━━ v4.8 (Current) ━━
+                ━━ v4.9 (Current) ━━
+                • Added Full Lockscreen Overlay Mode (ON / OFF toggle in Settings & Remove Native OS Clock): renders your entire 3D depth wallpaper, custom clock, custom text, and gyro/accelerometer tilt directly ABOVE the native OS lockscreen clock on unsupported devices (Galaxy A10s / One UI Core / FuntouchOS)
+                • Smooth Swipe-Up or Double-Tap to unlock cleanly into Keyguard/Home + automatic dismissal on fingerprint/face unlock
+                • Included v4.8 SpatialWallpaperService syntax fix
+
+                ━━ v4.8 ━━
                 • Fixed 3D tilt parallax on phones without a hardware gyroscope (such as Samsung Galaxy A10s) by adding an automatic Gravity/Accelerometer tilt fallback with low-pass smoothing
                 • Redesigned Pro AI Modules manager into a spaced, clutter-free squircle card UI with individual ON/OFF toggle switches for RMBG-1.4 and MI-GAN
                 • Added a safety confirmation dialog before deleting downloaded AI models (~72 MB)
@@ -752,6 +758,7 @@ class MainActivity : AppCompatActivity() {
         var liteMask = prefs.getBoolean("lite_mask_ram", true)
         var gyroEnabled = prefs.getBoolean("gyro_enabled", true)
         var snappyGyro = prefs.getBoolean("snappy_gyro", true)
+        var lockOverlayEnabled = LockOverlayService.isEnabled(this)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -811,6 +818,14 @@ class MainActivity : AppCompatActivity() {
             setOnCheckedChangeListener { _, checked -> snappyGyro = checked }
         }
         root.addView(swSnappyGyro)
+
+        val swLockOverlay = SwitchMaterial(this).apply {
+            text = "Overlay 3D Wallpaper Above Native Clock (ON / OFF)"
+            setTextColor(Color.WHITE)
+            isChecked = lockOverlayEnabled
+            setOnCheckedChangeListener { _, checked -> lockOverlayEnabled = checked }
+        }
+        root.addView(swLockOverlay)
 
         fun syncModeBtns() {
             val onBg = ColorStateList.valueOf(Color.parseColor("#D0BCFF"))
@@ -937,7 +952,16 @@ class MainActivity : AppCompatActivity() {
                 AppThemeConfig.setButtonScale(this, chosenBtnScale)
                 AppThemeConfig.setTextScale(this, chosenTxtScale)
                 AppThemeConfig.applyToActivity(this)
-                Toast.makeText(this, "Theme & Engine settings saved!", Toast.LENGTH_SHORT).show()
+                if (lockOverlayEnabled && !android.provider.Settings.canDrawOverlays(this)) {
+                    LockOverlayService.setEnabled(this, true)
+                    Toast.makeText(this, "Grant 'Display over other apps' for Spatial3D to activate Lock Overlay", Toast.LENGTH_LONG).show()
+                    try {
+                        startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:$packageName")))
+                    } catch (_: Exception) {}
+                } else {
+                    LockOverlayService.setEnabled(this, lockOverlayEnabled)
+                    Toast.makeText(this, "Theme & Engine settings saved!", Toast.LENGTH_SHORT).show()
+                }
             }
             .setNegativeButton("Cancel", null)
             .show()

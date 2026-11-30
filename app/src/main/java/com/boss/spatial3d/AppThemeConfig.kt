@@ -279,6 +279,63 @@ object AppThemeConfig {
             root.addView(card)
         }
 
+        // Prominent 1-Tap Full-Screen Lockscreen Overlay Toggle Card (works on unsupported phones like Galaxy A10s!)
+        val overlayCard = MaterialCardView(activity).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) }
+            radius = dp(14).toFloat()
+            setCardBackgroundColor(Color.parseColor("#23242E"))
+            strokeWidth = dp(1)
+            strokeColor = pal.accent
+            cardElevation = 0f
+        }
+        val overlayInner = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+        }
+        val swOverlay = SwitchMaterial(activity).apply {
+            text = "Overlay Wallpaper Above Native Clock"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+            thumbTintList = ColorStateList(states, intArrayOf(pal.accent, Color.parseColor("#938F99")))
+            trackTintList = ColorStateList(states, intArrayOf(pal.container, Color.parseColor("#35343C")))
+            isChecked = LockOverlayService.isEnabled(activity)
+            setOnCheckedChangeListener { buttonView, checked ->
+                if (checked && !android.provider.Settings.canDrawOverlays(activity)) {
+                    LockOverlayService.setEnabled(activity, true)
+                    Toast.makeText(activity, "Grant 'Display over other apps' for Spatial3D to enable Lock Overlay", Toast.LENGTH_LONG).show()
+                    try {
+                        val intent = android.content.Intent(
+                            android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            android.net.Uri.parse("package:${activity.packageName}")
+                        )
+                        activity.startActivity(intent)
+                    } catch (_: Exception) {}
+                } else {
+                    LockOverlayService.setEnabled(activity, checked)
+                    Toast.makeText(
+                        activity,
+                        if (checked) "Lockscreen Overlay ON — swipe up or double-tap to unlock" else "Lockscreen Overlay OFF",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+        overlayInner.addView(swOverlay)
+        overlayInner.addView(TextView(activity).apply {
+            text = "Best for unsupported phones (Galaxy A10s / One UI Core / FuntouchOS). Renders your full 3D wallpaper, custom clock & tilt directly ABOVE the native OS clock. Swipe up or double-tap to unlock."
+            textSize = 11.5f
+            setTextColor(Color.parseColor("#CAC4D0"))
+            setLineSpacing(2f, 1.15f)
+            setPadding(0, dp(4), 0, 0)
+        })
+        overlayCard.addView(overlayInner)
+        root.addView(overlayCard)
+
         oemSteps.forEach { (t, b) -> addInfoCard(t, b) }
 
         addInfoCard(
