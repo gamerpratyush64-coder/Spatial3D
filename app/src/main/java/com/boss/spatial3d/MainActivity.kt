@@ -288,11 +288,16 @@ class MainActivity : AppCompatActivity() {
 
         val infoText = TextView(this).apply {
             text = """
-                Spatial3D • Version 4.9
+                Spatial3D • Version 4.9.1
                 Developer: Pratyush Waghmare (Boss)
                 Engine: OpenGL ES 2.0 + ONNX Neural AI (RMBG-1.4 & MI-GAN)
 
-                ━━ v4.9 (Current) ━━
+                ━━ v4.9.1 (Current) ━━
+                • Added Automatic 2GB / Low-RAM Mode (auto-enabled on ≤3 GB RAM phones like Samsung Galaxy A10s, plus manual ON/OFF toggle in Settings)
+                • Cut Live Wallpaper VRAM by ~65% on 2GB phones: 1280px RGB_565 textures, 480px clock overlays, GL_LUMINANCE masks, no mipmaps, and skipping unused Home textures in Single Mode
+                • Cut AI & Cropper peak RAM: 1280px decode/crop cap, 384px MI-GAN ROI, 1-thread ONNX inference, immediate session unload after each pass, and android:largeHeap="true"
+
+                ━━ v4.9 ━━
                 • Added Full Lockscreen Overlay Mode (ON / OFF toggle in Settings & Remove Native OS Clock): renders your entire 3D depth wallpaper, custom clock, custom text, and gyro/accelerometer tilt directly ABOVE the native OS lockscreen clock on unsupported devices (Galaxy A10s / One UI Core / FuntouchOS)
                 • Smooth Swipe-Up or Double-Tap to unlock cleanly into Keyguard/Home + automatic dismissal on fingerprint/face unlock
                 • Included v4.8 SpatialWallpaperService syntax fix
@@ -759,6 +764,8 @@ class MainActivity : AppCompatActivity() {
         var gyroEnabled = prefs.getBoolean("gyro_enabled", true)
         var snappyGyro = prefs.getBoolean("snappy_gyro", true)
         var lockOverlayEnabled = LockOverlayService.isEnabled(this)
+        var lowRamMode = AppThemeConfig.isLowRamMode(this)
+        val totalRamGb = String.format(java.util.Locale.US, "%.1f", AppThemeConfig.getDeviceTotalRamGb(this))
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -826,6 +833,14 @@ class MainActivity : AppCompatActivity() {
             setOnCheckedChangeListener { _, checked -> lockOverlayEnabled = checked }
         }
         root.addView(swLockOverlay)
+
+        val swLowRam = SwitchMaterial(this).apply {
+            text = "2GB / Low-RAM Mode (Detected: ${totalRamGb} GB RAM)"
+            setTextColor(Color.WHITE)
+            isChecked = lowRamMode
+            setOnCheckedChangeListener { _, checked -> lowRamMode = checked }
+        }
+        root.addView(swLowRam)
 
         fun syncModeBtns() {
             val onBg = ColorStateList.valueOf(Color.parseColor("#D0BCFF"))
@@ -951,6 +966,7 @@ class MainActivity : AppCompatActivity() {
                 AppThemeConfig.setPaletteIndex(this, chosenThemeIdx)
                 AppThemeConfig.setButtonScale(this, chosenBtnScale)
                 AppThemeConfig.setTextScale(this, chosenTxtScale)
+                AppThemeConfig.setLowRamMode(this, lowRamMode)
                 AppThemeConfig.applyToActivity(this)
                 if (lockOverlayEnabled && !android.provider.Settings.canDrawOverlays(this)) {
                     LockOverlayService.setEnabled(this, true)

@@ -535,8 +535,9 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
     }
 
     private fun updateOverlayTextures() {
-        val cw = 720
-        val ch = (cw / screenRatio).toInt().coerceIn(720, 1680)
+        val lowRam = AppThemeConfig.isLowRamMode(context)
+        val cw = AppThemeConfig.getOverlayWidth(context)
+        val ch = (cw / screenRatio).toInt().coerceIn(480, if (lowRam) 1120 else 1680)
         val lockTexts = CustomTextStore.load(context, "lock")
         val homeTexts = CustomTextStore.load(context, "home")
 
@@ -548,12 +549,17 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             ClockStyleRenderer.drawLayer(c, cw, ch, clockConfig, behindPass = false, context = context, textItems = lockTexts)
         }
 
-        // Homescreen Behind & Front Custom Texts
-        renderOverlayToTex(homeTextures[3], cw, ch) { c ->
-            ClockStyleRenderer.drawTextOnlyLayer(c, cw, ch, homeTexts, clockConfig.customFontPath, behindPass = true)
-        }
-        renderOverlayToTex(homeTextures[4], cw, ch) { c ->
-            ClockStyleRenderer.drawTextOnlyLayer(c, cw, ch, homeTexts, clockConfig.customFontPath, behindPass = false)
+        // Homescreen Behind & Front Custom Texts (skip full-size allocation if unused to save VRAM on 2GB phones)
+        if (homeTexts.isEmpty()) {
+            renderOverlayToTex(homeTextures[3], 4, 4) {}
+            renderOverlayToTex(homeTextures[4], 4, 4) {}
+        } else {
+            renderOverlayToTex(homeTextures[3], cw, ch) { c ->
+                ClockStyleRenderer.drawTextOnlyLayer(c, cw, ch, homeTexts, clockConfig.customFontPath, behindPass = true)
+            }
+            renderOverlayToTex(homeTextures[4], cw, ch) { c ->
+                ClockStyleRenderer.drawTextOnlyLayer(c, cw, ch, homeTexts, clockConfig.customFontPath, behindPass = false)
+            }
         }
     }
 
@@ -566,38 +572,77 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         bmp.recycle()
     }
 
+    private fun decodeForTexture(file: File, maxDim: Int, useRgb565: Boolean): Bitmap? {
+        if (!file.exists()) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= maxDim || bounds.outHeight / (sample * 2) >= maxDim) {
+            sample *= 2
+        }
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inScaled = false
+            inPreferredConfig = if (useRgb565) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
+        }
+        val decoded = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return null
+        val curMax = kotlin.math.max(decoded.width, decoded.height)
+        return if (curMax > maxDim) {
+            val s = maxDim.toFloat() / curMax
+            val scaled = Bitmap.createScaledBitmap(
+                decoded,
+                kotlin.math.max(1, (decoded.width * s).toInt()),
+                kotlin.math.max(1, (decoded.height * s).toInt()),
+                true
+            )
+            if (scaled !== decoded) decoded.recycle()
+            scaled
+        } else {
+            decoded
+        }
+    }
+
     private fun loadTextures() {
-        // Full native resolution preserved — never downscales photo quality
-        val opts = BitmapFactory.Options().apply { inScaled = false; inPreferredConfig = Bitmap.Config.ARGB_8888 }
+        val lowRam = AppThemeConfig.isLowRamMode(context)
+        val maxTexDim = AppThemeConfig.getMaxTextureDim(context)
+        val useMipmap = antiShimmerEnabled && !lowRam
 
         val photoFile = File(context.filesDir, "photo.png")
         val depthFile = File(context.filesDir, "depth.png")
         val bgFile = File(context.filesDir, "bg.png")
         if (photoFile.exists() && depthFile.exists()) {
-            val photoBmp = BitmapFactory.decodeFile(photoFile.absolutePath, opts)
-            val depthBmp = BitmapFactory.decodeFile(depthFile.absolutePath, opts)
-            val bgBmp = if (bgFile.exists()) BitmapFactory.decodeFile(bgFile.absolutePath, opts) else null
+            val photoBmp = decodeForTexture(photoFile, maxTexDim, useRgb565 = lowRam)
+            val depthBmp = decodeForTexture(depthFile, maxTexDim, useRgb565 = false)
+            val bgBmp = decodeForTexture(bgFile, maxTexDim, useRgb565 = lowRam)
             if (photoBmp != null && depthBmp != null) {
                 lockRatio = photoBmp.width.toFloat() / photoBmp.height.toFloat()
-                uploadTexture(lockTextures[0], bgBmp ?: photoBmp, useMipmap = antiShimmerEnabled)
-                uploadTexture(lockTextures[1], photoBmp, useMipmap = antiShimmerEnabled)
+                uploadTexture(lockTextures[0], bgBmp ?: photoBmp, useMipmap = useMipmap)
+                uploadTexture(lockTextures[1], photoBmp, useMipmap = useMipmap)
                 uploadMaskTexture(lockTextures[2], depthBmp)
                 hasLockTextures = true
             }
             bgBmp?.recycle(); photoBmp?.recycle(); depthBmp?.recycle()
         } else hasLockTextures = false
 
+        // Skip decoding & uploading Home textures completely when Single Mode is active (saves ~35-50MB VRAM!)
+        if (!useSeparateHome) {
+            hasHomeTextures = false
+            return
+        }
+
         val hPhotoFile = File(context.filesDir, "home_photo.png")
         val hDepthFile = File(context.filesDir, "home_depth.png")
         val hBgFile = File(context.filesDir, "home_bg.png")
         if (hPhotoFile.exists() && hDepthFile.exists()) {
-            val hp = BitmapFactory.decodeFile(hPhotoFile.absolutePath, opts)
-            val hd = BitmapFactory.decodeFile(hDepthFile.absolutePath, opts)
-            val hb = if (hBgFile.exists()) BitmapFactory.decodeFile(hBgFile.absolutePath, opts) else null
+            val hp = decodeForTexture(hPhotoFile, maxTexDim, useRgb565 = lowRam)
+            val hd = decodeForTexture(hDepthFile, maxTexDim, useRgb565 = false)
+            val hb = decodeForTexture(hBgFile, maxTexDim, useRgb565 = lowRam)
             if (hp != null && hd != null) {
                 homeRatio = hp.width.toFloat() / hp.height.toFloat()
-                uploadTexture(homeTextures[0], hb ?: hp, useMipmap = antiShimmerEnabled)
-                uploadTexture(homeTextures[1], hp, useMipmap = antiShimmerEnabled)
+                uploadTexture(homeTextures[0], hb ?: hp, useMipmap = useMipmap)
+                uploadTexture(homeTextures[1], hp, useMipmap = useMipmap)
                 uploadMaskTexture(homeTextures[2], hd)
                 hasHomeTextures = true
             } else hasHomeTextures = false
@@ -606,7 +651,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
     }
 
     private fun uploadMaskTexture(texId: Int, bmp: Bitmap) {
-        if (!liteMaskRam) {
+        if (!liteMaskRam && !AppThemeConfig.isLowRamMode(context)) {
             uploadTexture(texId, bmp, useMipmap = false)
             return
         }

@@ -53,7 +53,7 @@ object DepthGenerator {
             File(context.filesDir, "bg_video.mp4").exists()
     }
 
-    suspend fun loadUprightBitmap(context: Context, uri: Uri, maxDim: Int = 2400): Bitmap =
+    suspend fun loadUprightBitmap(context: Context, uri: Uri, maxDim: Int = AppThemeConfig.getMaxPhotoDim(context)): Bitmap =
         withContext(Dispatchers.IO) {
             loadScaledBitmap(context, uri, maxDim)
         }
@@ -68,7 +68,7 @@ object DepthGenerator {
 
     suspend fun processAndSave(context: Context, uri: Uri, target: String = "lock"): Triple<Bitmap, Bitmap, Boolean> =
         withContext(Dispatchers.IO) {
-            val rawBitmap = loadScaledBitmap(context, uri, maxDim = 2400)
+            val rawBitmap = loadScaledBitmap(context, uri, maxDim = AppThemeConfig.getMaxPhotoDim(context))
             processAndSaveInternal(context, rawBitmap, target)
         }
 
@@ -106,6 +106,7 @@ object DepthGenerator {
             val previewPhoto = makePreviewCopy(rawBitmap)
             val previewMask = makePreviewCopy(maskBitmap)
             rawBitmap.recycle(); maskBitmap.recycle(); bgBitmap.recycle()
+            OnnxAiEngine.releaseSessions()
 
             return Triple(previewPhoto, previewMask, usedFallback)
     }
@@ -291,6 +292,7 @@ object DepthGenerator {
             val prevP = makePreviewCopy(fullPhoto)
             val prevM = makePreviewCopy(maskBitmap)
             fullPhoto.recycle(); maskBitmap.recycle(); bgBitmap.recycle()
+            OnnxAiEngine.releaseSessions()
             Pair(prevP, prevM)
         }
 

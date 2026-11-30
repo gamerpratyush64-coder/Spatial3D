@@ -12,6 +12,7 @@
 
     <application
         android:allowBackup="true"
+        android:largeHeap="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
@@ -23,7 +24,7 @@
 
         <meta-data
             android:name="spatial3d_version"
-            android:value="v4.9" />
+            android:value="v4.9.1" />
 
         <meta-data
             android:name="spatial3d_developer"
@@ -89,7 +90,7 @@
         <service
             android:name=".SpatialWallpaperService"
             android:exported="true"
-            android:label="Spatial3D v4.9 Live Wallpaper"
+            android:label="Spatial3D v4.9.1 Live Wallpaper"
             android:permission="android.permission.BIND_WALLPAPER">
             <intent-filter>
                 <action android:name="android.service.wallpaper.WallpaperService" />

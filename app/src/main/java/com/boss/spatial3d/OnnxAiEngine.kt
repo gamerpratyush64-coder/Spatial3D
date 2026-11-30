@@ -193,7 +193,8 @@ object OnnxAiEngine {
         return try {
             val env = OrtEnvironment.getEnvironment()
             val opts = OrtSession.SessionOptions().apply {
-                setIntraOpNumThreads(min(2, Runtime.getRuntime().availableProcessors().coerceAtLeast(1)))
+                setIntraOpNumThreads(min(AppThemeConfig.getOnnxThreads(context), Runtime.getRuntime().availableProcessors().coerceAtLeast(1)))
+                setInterOpNumThreads(1)
                 setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
                 setMemoryPatternOptimization(true)
             }
@@ -211,7 +212,8 @@ object OnnxAiEngine {
         return try {
             val env = OrtEnvironment.getEnvironment()
             val opts = OrtSession.SessionOptions().apply {
-                setIntraOpNumThreads(min(2, Runtime.getRuntime().availableProcessors().coerceAtLeast(1)))
+                setIntraOpNumThreads(min(AppThemeConfig.getOnnxThreads(context), Runtime.getRuntime().availableProcessors().coerceAtLeast(1)))
+                setInterOpNumThreads(1)
                 setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
                 setMemoryPatternOptimization(true)
             }
@@ -419,6 +421,8 @@ object OnnxAiEngine {
             }
         } catch (_: Throwable) {
             null
+        } finally {
+            if (AppThemeConfig.isLowRamMode(context)) releaseSessions()
         }
     }
 
@@ -475,7 +479,8 @@ object OnnxAiEngine {
         val roiMask = Bitmap.createBitmap(maskBitmap, rx0, ry0, roiW, roiH)
 
         // 640px ROI cap gives ~1.6x more detail than 512px while staying safe in RAM (single active session)
-        val scale = min(1f, 640f / max(roiW, roiH))
+        val maxRoi = AppThemeConfig.getMiganMaxRoi(context).toFloat()
+        val scale = min(1f, maxRoi / max(roiW, roiH))
         val mw = max(64, ((roiW * scale).toInt() / 8) * 8)
         val mh = max(64, ((roiH * scale).toInt() / 8) * 8)
         val mn = mw * mh
@@ -675,6 +680,8 @@ object OnnxAiEngine {
             }
         } catch (_: Throwable) {
             null
+        } finally {
+            if (AppThemeConfig.isLowRamMode(context)) releaseSessions()
         }
     }
 

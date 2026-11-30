@@ -1,6 +1,7 @@
 package com.boss.spatial3d
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -43,6 +44,49 @@ object AppThemeConfig {
     private const val TAG_BASE_HEIGHT_PX = 0x7F0A1102
     private const val TAG_IS_ACCENT_BTN = 0x7F0A1103
     private const val TAG_IS_CONTAINER_BTN = 0x7F0A1104
+
+
+    // --- 2GB / Low-RAM Optimization Engine (Auto-enabled on <= 3.2 GB RAM phones like Galaxy A10s) ---
+    fun getDeviceTotalRamGb(context: Context): Float {
+        return try {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val mi = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(mi)
+            (mi.totalMem.toDouble() / (1024.0 * 1024.0 * 1024.0)).toFloat()
+        } catch (_: Throwable) {
+            4.0f
+        }
+    }
+
+    fun isAutoLowRamDevice(context: Context): Boolean {
+        return try {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            am.isLowRamDevice || getDeviceTotalRamGb(context) <= 3.2f
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun isLowRamMode(context: Context): Boolean {
+        val prefs = context.getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
+        return if (prefs.contains("low_ram_mode")) {
+            prefs.getBoolean("low_ram_mode", false)
+        } else {
+            isAutoLowRamDevice(context)
+        }
+    }
+
+    fun setLowRamMode(context: Context, enabled: Boolean) {
+        context.getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
+            .edit().putBoolean("low_ram_mode", enabled).apply()
+    }
+
+    fun getMaxPhotoDim(context: Context): Int = if (isLowRamMode(context)) 1280 else 2400
+    fun getMaxCropOutDim(context: Context): Int = if (isLowRamMode(context)) 1280 else 2200
+    fun getMaxTextureDim(context: Context): Int = if (isLowRamMode(context)) 1280 else 2400
+    fun getOverlayWidth(context: Context): Int = if (isLowRamMode(context)) 480 else 720
+    fun getMiganMaxRoi(context: Context): Int = if (isLowRamMode(context)) 384 else 640
+    fun getOnnxThreads(context: Context): Int = if (isLowRamMode(context)) 1 else 2
 
     fun getPaletteIndex(context: Context): Int =
         context.getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)

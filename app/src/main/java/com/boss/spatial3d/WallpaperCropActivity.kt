@@ -113,7 +113,7 @@ class WallpaperCropActivity : AppCompatActivity() {
         btnTopConfirm.isEnabled = false
         lifecycleScope.launch {
             try {
-                val bmp = DepthGenerator.loadUprightBitmap(this@WallpaperCropActivity, uri, maxDim = 2400)
+                val bmp = DepthGenerator.loadUprightBitmap(this@WallpaperCropActivity, uri, maxDim = AppThemeConfig.getMaxPhotoDim(this@WallpaperCropActivity))
                 loadedBitmap = bmp
                 cropView.setImageBitmap(bmp)
                 btnSave.isEnabled = true
@@ -151,7 +151,7 @@ class WallpaperCropActivity : AppCompatActivity() {
 
     private fun saveCropAndFinish() {
         if (!btnSave.isEnabled) return
-        val rendered = cropView.renderCroppedWithEmptyMask(maxOutDim = 2200) ?: return
+        val rendered = cropView.renderCroppedWithEmptyMask(maxOutDim = AppThemeConfig.getMaxCropOutDim(this)) ?: return
         val (rawCropped, emptyMask, hasEmptyBorders) = rendered
         val useOutpaint = switchAiOutpaint.isChecked && hasEmptyBorders
 
