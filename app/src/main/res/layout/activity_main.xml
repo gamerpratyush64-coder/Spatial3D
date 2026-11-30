@@ -147,7 +147,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="match_parent">
 
-                                <com.boss.spatial3d.DepthPreviewView
+                                <com.boss.spatial3d.MaskEditorView
                                     android:id="@+id/lockPreviewView"
                                     android:layout_width="match_parent"
                                     android:layout_height="match_parent" />
@@ -220,7 +220,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="match_parent">
 
-                                <com.boss.spatial3d.DepthPreviewView
+                                <com.boss.spatial3d.MaskEditorView
                                     android:id="@+id/homePreviewView"
                                     android:layout_width="match_parent"
                                     android:layout_height="match_parent" />
