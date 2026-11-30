@@ -288,11 +288,16 @@ class MainActivity : AppCompatActivity() {
 
         val infoText = TextView(this).apply {
             text = """
-                Spatial3D • Version 4.9.3
-                Developer: Pratyush Waghmare (Boss)
+                Spatial3D • Version 4.9.4
+                Developer: dev.pr@tyush.404
                 Engine: OpenGL ES 2.0 + ONNX Neural AI (RMBG-1.4 & MI-GAN)
 
-                ━━ v4.9.3 (Current) ━━
+                ━━ v4.9.4 (Current) ━━
+                • Clock Faces now work on Live Wallpaper (Homescreen 3D Depth & Live Video): added "Show Clock on Live Wallpaper (Home & Video)" toggle in Clock Studio
+                • Live Video wallpapers now display live-ticking Clock Faces on both Lockscreen and Homescreen, and Clock Studio previews your active Live Video frame
+                • Updated developer credit to dev.pr@tyush.404
+
+                ━━ v4.9.3 ━━
                 • Fixed Full Lockscreen Overlay sometimes letting the native system clock peek through (fixed SCREEN_OFF race where overlay closed before Keyguard finished locking + added 350ms lock-verify & 140ms wake re-assertion)
                 • Fixed direct Screen-OFF → Fingerprint → Home unlock flashing the Lockscreen wallpaper and playing a delayed transition (now snaps straight to Homescreen immediately while preserving Lock → Home transitions when unlocking from an awake lockscreen)
 
@@ -347,7 +352,7 @@ class MainActivity : AppCompatActivity() {
                 • Added 6 trending Clock Faces (24 total): Liquid Glass, OOS Flux, Nothing Dot, Pixel Bold, Chromatic 3D, Retro Flip
                 • Added 6 trending Text Fonts (20 total): Liquid Glass, Chrome Metal, Gradient Pop, Chromatic RGB, Editorial Serif, Bubble Bold
                 • Fixed Clock Studio clipped tabs & theme accent consistency + added crisp OOS 17-style vector icons across buttons
-                • Added Developer credit (Pratyush Waghmare / Boss)
+                • Added Developer credit (dev.pr@tyush.404)
 
                 ━━ v4.3 ━━
                 • Added separate individual X, Y, and Z axis ↺ reset buttons (for both Clock and Custom Text)

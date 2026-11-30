@@ -1129,6 +1129,13 @@
                         android:textColor="#E6E1E5" />
 
                     <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/switchStudioShowOnHome"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Show Clock on Live Wallpaper (Home &amp; Video)"
+                        android:textColor="#E6E1E5" />
+
+                    <com.google.android.material.switchmaterial.SwitchMaterial
                         android:id="@+id/switchStudioDualTone"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"

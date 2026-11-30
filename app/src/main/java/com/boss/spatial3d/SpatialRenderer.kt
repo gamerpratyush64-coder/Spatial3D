@@ -410,15 +410,19 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             GLES20.glUniform2f(GLES20.glGetUniformLocation(videoProgram, "uOffset"), tiltX, tiltY)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uIntensity"), intensity)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uZoom"), effectiveZoom)
-            GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uClockAlpha"), clockAlpha)
+            val vidOnHome = targetTransition > 0.5f
+            val vidClockAlpha = if (clockConfig.enabled && clockConfig.showOnHome) 1f else clockAlpha
+            val vidBehindTex = if (vidOnHome && clockConfig.showOnHome) homeTextures[3] else lockTextures[3]
+            val vidFrontTex = if (vidOnHome && clockConfig.showOnHome) homeTextures[4] else lockTextures[4]
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uClockAlpha"), vidClockAlpha)
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
             GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, videoTexId)
             GLES20.glUniform1i(GLES20.glGetUniformLocation(videoProgram, "uVideoBg"), 0)
             GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, lockTextures[3])
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, vidBehindTex)
             GLES20.glUniform1i(GLES20.glGetUniformLocation(videoProgram, "uClock"), 1)
             GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, lockTextures[4])
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, vidFrontTex)
             GLES20.glUniform1i(GLES20.glGetUniformLocation(videoProgram, "uFrontOverlay"), 2)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
             return
@@ -549,8 +553,15 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             ClockStyleRenderer.drawLayer(c, cw, ch, clockConfig, behindPass = false, context = context, textItems = lockTexts)
         }
 
-        // Homescreen Behind & Front Custom Texts (skip full-size allocation if unused to save VRAM on 2GB phones)
-        if (homeTexts.isEmpty()) {
+        // Homescreen Behind & Front: draws full 3D Clock Face + Custom Texts when showOnHome is ON!
+        if (clockConfig.enabled && clockConfig.showOnHome) {
+            renderOverlayToTex(homeTextures[3], cw, ch) { c ->
+                ClockStyleRenderer.drawLayer(c, cw, ch, clockConfig, behindPass = true, context = context, textItems = homeTexts)
+            }
+            renderOverlayToTex(homeTextures[4], cw, ch) { c ->
+                ClockStyleRenderer.drawLayer(c, cw, ch, clockConfig, behindPass = false, context = context, textItems = homeTexts)
+            }
+        } else if (homeTexts.isEmpty()) {
             renderOverlayToTex(homeTextures[3], 4, 4) {}
             renderOverlayToTex(homeTextures[4], 4, 4) {}
         } else {

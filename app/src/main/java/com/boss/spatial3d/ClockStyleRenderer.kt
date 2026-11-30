@@ -43,7 +43,8 @@ data class CustomTextItem(
     val colorInt: Int = Color.WHITE,
     val rotX: Float = 0f,
     val rotY: Float = 0f,
-    val rotZ: Float = 0f
+    val rotZ: Float = 0f,
+    val showOnHome: Boolean = false
 )
 
 object CustomTextStore {
@@ -208,7 +209,8 @@ data class ClockConfig(
                 customTextBehind = p.getBoolean("clock_text_behind", true),
                 rotX = p.getFloat("clock_rot_x", 0f).coerceIn(-55f, 55f),
                 rotY = p.getFloat("clock_rot_y", 0f).coerceIn(-55f, 55f),
-                rotZ = p.getFloat("clock_rot_z", 0f).coerceIn(-180f, 180f)
+                rotZ = p.getFloat("clock_rot_z", 0f).coerceIn(-180f, 180f),
+                showOnHome = p.getBoolean("clock_show_on_home", false)
             )
         }
 
@@ -243,6 +245,7 @@ data class ClockConfig(
                 .putFloat("clock_rot_x", c.rotX.coerceIn(-55f, 55f))
                 .putFloat("clock_rot_y", c.rotY.coerceIn(-55f, 55f))
                 .putFloat("clock_rot_z", c.rotZ.coerceIn(-180f, 180f))
+                .putBoolean("clock_show_on_home", c.showOnHome)
                 .apply()
         }
     }
