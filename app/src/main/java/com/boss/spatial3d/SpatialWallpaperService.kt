@@ -39,7 +39,7 @@ class SpatialWallpaperService : WallpaperService() {
         private var usingAccelFallback = false
         private val accelG = FloatArray(3)
         private var hasAccelInit = false
-        private var hasBaseline = false; hasAccelInit = false
+        private var hasBaseline = false
         private var basePitch = 0f; private var baseRoll = 0f
         private var smoothX = 0f; private var smoothY = 0f
         private var lastRenderedX = 0f; private var lastRenderedY = 0f
