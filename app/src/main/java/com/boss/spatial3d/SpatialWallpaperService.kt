@@ -256,10 +256,12 @@ class SpatialWallpaperService : WallpaperService() {
             val hb = File(dir, "home_bg.png").lastModified()
             val v = File(dir, "bg_video.mp4").lastModified()
             val hv = File(dir, "home_video.mp4").lastModified()
+            val lvd = File(dir, "lock_video_depth.png").lastModified()
+            val hvd = File(dir, "home_video_depth.png").lastModified()
             val sepVid = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).getBoolean("use_separate_home_video", true)
             val lvc = VideoCropConfig.load(applicationContext, "lock").signature()
             val hvc = VideoCropConfig.load(applicationContext, "home").signature()
-            return "$useVideo|$sepVid|$lvc|$hvc|$antiShimmer|$liteMask|$lowRam|$resScalePct|$useSeparateHome|$p|$d|$b|$hp|$hd|$hb|$v|$hv"
+            return "$useVideo|$sepVid|$lvc|$hvc|$lvd|$hvd|$antiShimmer|$liteMask|$lowRam|$resScalePct|$useSeparateHome|$p|$d|$b|$hp|$hd|$hb|$v|$hv"
         }
 
         private fun computeOverlaySignature(): String {

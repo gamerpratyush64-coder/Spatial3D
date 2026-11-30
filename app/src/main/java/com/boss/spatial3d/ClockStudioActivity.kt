@@ -497,6 +497,27 @@ class ClockStudioActivity : AppCompatActivity() {
             val homeVid = java.io.File(filesDir, "home_video.mp4")
             val videoFile = if (targetMode == "home" && homeVid.exists()) homeVid else if (lockVid.exists()) lockVid else homeVid
             if (useVideo && videoFile.exists()) {
+                val vidTarget = if (targetMode == "home" && homeVid.exists()) "home_video" else "lock_video"
+                val vidMaskFile = java.io.File(filesDir, "${vidTarget}_depth.png")
+                if (!vidMaskFile.exists()) {
+                    DepthGenerator.generateVideoDepthMask(
+                        this@ClockStudioActivity,
+                        videoFile,
+                        if (vidTarget == "home_video") "home" else "lock"
+                    )
+                }
+                val vidActive = DepthGenerator.loadActivePreview(this@ClockStudioActivity, vidTarget)
+                if (vidActive != null) {
+                    loadedPhotoBmp = vidActive.first
+                    val fg = buildForegroundCutout(vidActive.first, vidActive.second)
+                    clockPreviewView.setWallpaperLayers(vidActive.first, fg)
+                    if (config.autoColor) {
+                        ClockStyleRenderer.computeAndSaveAutoColor(this@ClockStudioActivity, vidActive.first, config.xPos, config.yPos)
+                        buildColorSwatches()
+                        updatePreview()
+                    }
+                    return@launch
+                }
                 val frame = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     try {
                         val mmr = android.media.MediaMetadataRetriever()

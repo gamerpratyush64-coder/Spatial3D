@@ -288,11 +288,16 @@ class MainActivity : AppCompatActivity() {
 
         val infoText = TextView(this).apply {
             text = """
-                Spatial3D • Version 4.9.6
+                Spatial3D • Version 4.9.7
                 Developer: dev.pr@tyush.404
                 Engine: OpenGL ES 2.0 + ONNX Neural AI (RMBG-1.4 & MI-GAN)
 
-                ━━ v4.9.6 (Current) ━━
+                ━━ v4.9.7 (Current) ━━
+                • Fixed Clock & Custom Text 3D Depth Effect in Live Video wallpapers: automatically extracts a video keyframe and generates an AI subject depth mask (RMBG-1.4 / ML Kit) so Behind-Subject clocks and text tuck cleanly behind the live moving video subject
+                • Added ⊞ Depth buttons on Lock & Home video cards to refine live video masks directly in Magic Mask (with instant save and zero inpaint lag)
+                • Updated Clock Studio to preview live video depth occlusion in real time
+
+                ━━ v4.9.6 ━━
                 • Added Interactive Live Video Crop & Adjust Studio (auto-opens after picking a Lock/Home video, or tap ✂ Crop on either card)
                 • Zero-loss GPU video framing: 2-finger pinch zoom (100%–350%), drag pan, Rule-of-Thirds screen frame, 90° Rotate, Horizontal Flip, and Reset — instant save with zero re-encoding lag or extra RAM
                 • Separate saved video crop per Lockscreen and Homescreen slot (also synced by Mirror Lock → Home)

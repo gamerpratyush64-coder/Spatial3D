@@ -44,6 +44,8 @@ class LiveVideoActivity : AppCompatActivity() {
     private lateinit var btnClearHome: TextView
     private lateinit var btnCropLock: TextView
     private lateinit var btnCropHome: TextView
+    private lateinit var btnMaskLock: TextView
+    private lateinit var btnMaskHome: TextView
     private lateinit var tvLockMeta: TextView
     private lateinit var tvLiveModeBadge: TextView
     private lateinit var switchDualLive: SwitchMaterial
@@ -70,6 +72,16 @@ class LiveVideoActivity : AppCompatActivity() {
                         val otherFile = File(filesDir, if (target == "home") "bg_video.mp4" else "home_video.mp4")
                         if (!otherFile.exists() && outFile.exists()) {
                             outFile.copyTo(otherFile, overwrite = true)
+                        }
+                    }
+                    val savedFile = File(filesDir, if (target == "home") "home_video.mp4" else "bg_video.mp4")
+                    DepthGenerator.generateVideoDepthMask(this@LiveVideoActivity, savedFile, target)
+                    val otherPfx = if (target == "home") "lock_video_" else "home_video_"
+                    val curPfx = if (target == "home") "home_video_" else "lock_video_"
+                    if (!File(filesDir, "${otherPfx}depth.png").exists() && File(filesDir, "${curPfx}depth.png").exists()) {
+                        withContext(Dispatchers.IO) {
+                            File(filesDir, "${curPfx}photo.png").copyTo(File(filesDir, "${otherPfx}photo.png"), overwrite = true)
+                            File(filesDir, "${curPfx}depth.png").copyTo(File(filesDir, "${otherPfx}depth.png"), overwrite = true)
                         }
                     }
                     val prefs = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).edit()
@@ -108,6 +120,8 @@ class LiveVideoActivity : AppCompatActivity() {
         btnClearHome = findViewById(R.id.btnClearHomeVideo)
         btnCropLock = findViewById(R.id.btnCropLockVideoPill)
         btnCropHome = findViewById(R.id.btnCropHomeVideoPill)
+        btnMaskLock = findViewById(R.id.btnMaskLockVideoPill)
+        btnMaskHome = findViewById(R.id.btnMaskHomeVideoPill)
         tvLockMeta = findViewById(R.id.tvLockVideoMeta)
         tvLiveModeBadge = findViewById(R.id.tvLiveModeBadge)
         switchDualLive = findViewById(R.id.switchDualLiveVideo)
@@ -148,6 +162,8 @@ class LiveVideoActivity : AppCompatActivity() {
         btnClearLock.setOnClickListener {
             releasePreviewPlayer()
             File(filesDir, "bg_video.mp4").delete()
+            File(filesDir, "lock_video_photo.png").delete()
+            File(filesDir, "lock_video_depth.png").delete()
             VideoCropConfig.reset(this, "lock")
             refreshCardsAndPreview()
             Toast.makeText(this, "Lock video cleared", Toast.LENGTH_SHORT).show()
@@ -155,6 +171,8 @@ class LiveVideoActivity : AppCompatActivity() {
         btnClearHome.setOnClickListener {
             releasePreviewPlayer()
             File(filesDir, "home_video.mp4").delete()
+            File(filesDir, "home_video_photo.png").delete()
+            File(filesDir, "home_video_depth.png").delete()
             VideoCropConfig.reset(this, "home")
             refreshCardsAndPreview()
             Toast.makeText(this, "Home video cleared", Toast.LENGTH_SHORT).show()
@@ -166,6 +184,8 @@ class LiveVideoActivity : AppCompatActivity() {
         btnCropHome.setOnClickListener {
             startActivity(Intent(this, VideoCropActivity::class.java).apply { putExtra("target", "home") })
         }
+        btnMaskLock.setOnClickListener { openVideoMagicMask("lock") }
+        btnMaskHome.setOnClickListener { openVideoMagicMask("home") }
 
         findViewById<TextView>(R.id.btnLiveHomeTextPill).setOnClickListener {
             getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).edit().putBoolean("use_video_bg", true).apply()
@@ -187,6 +207,10 @@ class LiveVideoActivity : AppCompatActivity() {
                 withContext(Dispatchers.IO) {
                     lockFile.copyTo(File(filesDir, "home_video.mp4"), overwrite = true)
                     VideoCropConfig.copy(this@LiveVideoActivity, "lock", "home")
+                    val lvp = File(filesDir, "lock_video_photo.png")
+                    val lvd = File(filesDir, "lock_video_depth.png")
+                    if (lvp.exists()) lvp.copyTo(File(filesDir, "home_video_photo.png"), overwrite = true)
+                    if (lvd.exists()) lvd.copyTo(File(filesDir, "home_video_depth.png"), overwrite = true)
                 }
                 refreshCardsAndPreview()
                 Toast.makeText(this@LiveVideoActivity, "Mirrored Lock Video → Home Video!", Toast.LENGTH_SHORT).show()
@@ -226,6 +250,36 @@ class LiveVideoActivity : AppCompatActivity() {
         releasePreviewPlayer()
     }
 
+    private fun openVideoMagicMask(target: String) {
+        val file = File(filesDir, if (target == "home") "home_video.mp4" else "bg_video.mp4")
+        if (!file.exists()) {
+            Toast.makeText(this, "Pick a video first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val maskTarget = if (target == "home") "home_video" else "lock_video"
+        val maskFile = File(filesDir, "${maskTarget}_depth.png")
+        val pb = if (target == "home") homeProgress else lockProgress
+        if (!maskFile.exists()) {
+            pb.visibility = View.VISIBLE
+            lifecycleScope.launch {
+                try {
+                    DepthGenerator.generateVideoDepthMask(this@LiveVideoActivity, file, target)
+                    startActivity(Intent(this@LiveVideoActivity, MaskEditorActivity::class.java).apply {
+                        putExtra("target", maskTarget)
+                    })
+                } catch (e: Throwable) {
+                    Toast.makeText(this@LiveVideoActivity, "Depth error: ${e.message}", Toast.LENGTH_LONG).show()
+                } finally {
+                    pb.visibility = View.GONE
+                }
+            }
+        } else {
+            startActivity(Intent(this, MaskEditorActivity::class.java).apply {
+                putExtra("target", maskTarget)
+            })
+        }
+    }
+
     private fun updateDualHint(dualOn: Boolean) {
         tvDualHint.text = if (dualOn) {
             "ON: Plays different looping videos on Lockscreen and Homescreen (only 1 decoder active at a time)."
@@ -249,6 +303,7 @@ class LiveVideoActivity : AppCompatActivity() {
                 lockEmptyHint.visibility = View.GONE
                 btnClearLock.visibility = View.VISIBLE
                 btnCropLock.visibility = View.VISIBLE
+                btnMaskLock.visibility = View.VISIBLE
                 tvLockMeta.text = "▶ ${lockInfo.second}"
                 tvLockMeta.visibility = View.VISIBLE
             } else {
@@ -256,6 +311,7 @@ class LiveVideoActivity : AppCompatActivity() {
                 lockEmptyHint.visibility = View.VISIBLE
                 btnClearLock.visibility = View.GONE
                 btnCropLock.visibility = View.GONE
+                btnMaskLock.visibility = View.GONE
                 tvLockMeta.visibility = View.GONE
             }
 
@@ -264,11 +320,13 @@ class LiveVideoActivity : AppCompatActivity() {
                 homeEmptyHint.visibility = View.GONE
                 btnClearHome.visibility = View.VISIBLE
                 btnCropHome.visibility = View.VISIBLE
+                btnMaskHome.visibility = View.VISIBLE
             } else {
                 ivHomeThumb.setImageDrawable(null)
                 homeEmptyHint.visibility = View.VISIBLE
                 btnClearHome.visibility = View.GONE
                 btnCropHome.visibility = View.GONE
+                btnMaskHome.visibility = View.GONE
             }
 
             startLiveCardPreview()
@@ -386,6 +444,25 @@ class LiveVideoActivity : AppCompatActivity() {
             .putBoolean("use_separate_home_video", switchDualLive.isChecked)
             .apply()
 
+        val needLockMask = lockExists && !File(filesDir, "lock_video_depth.png").exists()
+        val needHomeMask = homeExists && !File(filesDir, "home_video_depth.png").exists()
+        if (needLockMask || needHomeMask) {
+            lockProgress.visibility = View.VISIBLE
+            lifecycleScope.launch {
+                try {
+                    if (needLockMask) DepthGenerator.generateVideoDepthMask(this@LiveVideoActivity, File(filesDir, "bg_video.mp4"), "lock")
+                    if (needHomeMask) DepthGenerator.generateVideoDepthMask(this@LiveVideoActivity, File(filesDir, "home_video.mp4"), "home")
+                } catch (_: Throwable) {} finally {
+                    lockProgress.visibility = View.GONE
+                    launchWallpaperChooser()
+                }
+            }
+            return
+        }
+        launchWallpaperChooser()
+    }
+
+    private fun launchWallpaperChooser() {
         try {
             val intent = Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).apply {
                 putExtra(

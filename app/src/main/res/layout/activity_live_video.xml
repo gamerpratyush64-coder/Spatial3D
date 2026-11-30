@@ -166,6 +166,24 @@
                         android:visibility="gone" />
 
                     <TextView
+                        android:id="@+id/btnMaskLockVideoPill"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="bottom|start"
+                        android:layout_marginStart="10dp"
+                        android:layout_marginBottom="44dp"
+                        android:background="#CC1B1C22"
+                        android:paddingStart="9dp"
+                        android:paddingTop="4dp"
+                        android:paddingEnd="9dp"
+                        android:paddingBottom="4dp"
+                        android:text="⊞ Depth"
+                        android:textColor="#6EE7B7"
+                        android:textSize="10.5sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+
+                    <TextView
                         android:id="@+id/btnCropLockVideoPill"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
@@ -280,6 +298,24 @@
                         android:textColor="#D0BCFF"
                         android:textSize="10.5sp"
                         android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnMaskHomeVideoPill"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="bottom|start"
+                        android:layout_marginStart="10dp"
+                        android:layout_marginBottom="44dp"
+                        android:background="#CC1B1C22"
+                        android:paddingStart="9dp"
+                        android:paddingTop="4dp"
+                        android:paddingEnd="9dp"
+                        android:paddingBottom="4dp"
+                        android:text="⊞ Depth"
+                        android:textColor="#6EE7B7"
+                        android:textSize="10.5sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
 
                     <TextView
                         android:id="@+id/btnCropHomeVideoPill"

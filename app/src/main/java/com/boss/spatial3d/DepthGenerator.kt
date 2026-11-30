@@ -34,7 +34,12 @@ object DepthGenerator {
 
     private const val MAX_RECENTS = 12
 
-    private fun prefixFor(target: String): String = if (target == "home") "home_" else ""
+    private fun prefixFor(target: String): String = when (target) {
+        "home" -> "home_"
+        "lock_video" -> "lock_video_"
+        "home_video" -> "home_video_"
+        else -> ""
+    }
 
 
     fun ensureAiModelInstalled(context: Context) {
@@ -149,6 +154,63 @@ object DepthGenerator {
         return id
     }
 
+
+    /**
+     * Extracts a keyframe from a Live Video (bg_video.mp4 or home_video.mp4) and runs AI segmentation
+     * (RMBG-1.4 -> ML Kit -> Saliency) to generate its foreground depth mask so Clock & Custom Text
+     * tuck cleanly behind the subject in Live Video mode!
+     */
+    suspend fun generateVideoDepthMask(context: Context, videoFile: File, target: String = "lock"): Boolean =
+        withContext(Dispatchers.IO) {
+            if (!videoFile.exists() || videoFile.length() < 1024L) return@withContext false
+            val mmr = android.media.MediaMetadataRetriever()
+            val rawFrame = try {
+                mmr.setDataSource(videoFile.absolutePath)
+                mmr.getFrameAtTime(200_000L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?: mmr.getFrameAtTime(0L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            } catch (_: Throwable) {
+                null
+            } finally {
+                try { mmr.release() } catch (_: Throwable) {}
+            } ?: return@withContext false
+
+            val maxDim = AppThemeConfig.getMaxPhotoDim(context)
+            val scale = min(1f, maxDim.toFloat() / max(rawFrame.width, rawFrame.height))
+            val frame = if (scale < 0.999f) {
+                val s = Bitmap.createScaledBitmap(
+                    rawFrame,
+                    max(1, (rawFrame.width * scale).toInt()),
+                    max(1, (rawFrame.height * scale).toInt()),
+                    true
+                )
+                if (s !== rawFrame) rawFrame.recycle()
+                s
+            } else {
+                if (rawFrame.config != Bitmap.Config.ARGB_8888) {
+                    val copy = rawFrame.copy(Bitmap.Config.ARGB_8888, false)
+                    rawFrame.recycle()
+                    copy
+                } else rawFrame
+            }
+
+            val (maskBitmap, _) = generateCrispMaskSafe(context, frame)
+            val pfx = if (target == "home") "home_video_" else "lock_video_"
+            val pOut = File(context.filesDir, "${pfx}photo.png")
+            val dOut = File(context.filesDir, "${pfx}depth.png")
+            saveBitmap(frame, pOut)
+            saveBitmap(maskBitmap, dOut)
+
+            if (target == "lock") {
+                val cfg = ClockConfig.load(context)
+                ClockStyleRenderer.computeAndSaveAutoColor(context, frame, cfg.xPos, cfg.yPos)
+            }
+
+            if (!frame.isRecycled) frame.recycle()
+            if (!maskBitmap.isRecycled) maskBitmap.recycle()
+            OnnxAiEngine.releaseSessions()
+            true
+        }
+
     suspend fun loadActivePreview(context: Context, target: String = "lock"): Pair<Bitmap, Bitmap>? =
         withContext(Dispatchers.IO) {
             val pfx = prefixFor(target)
@@ -231,21 +293,25 @@ object DepthGenerator {
             val opts = BitmapFactory.Options().apply { inScaled = false; inPreferredConfig = Bitmap.Config.ARGB_8888 }
             val fullPhoto = BitmapFactory.decodeFile(photoFile.absolutePath, opts) ?: return@withContext null
             val fullMask = Bitmap.createScaledBitmap(editedMask, fullPhoto.width, fullPhoto.height, true)
-            val newBg = createInpaintedBackground(context, fullPhoto, fullMask)
-
+            val isVideoTarget = target == "lock_video" || target == "home_video"
             val dOut = File(context.filesDir, "${pfx}depth.png")
-            val bOut = File(context.filesDir, "${pfx}bg.png")
             saveBitmap(fullMask, dOut)
-            saveBitmap(newBg, bOut)
 
-            val activeId = context.getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
-                .getString("active_theme_id", null)
-            if (activeId != null) {
-                val themeDir = File(getRecentsRoot(context), activeId)
-                if (themeDir.exists()) {
-                    val tPrefix = if (target == "home") "home_" else "lock_"
-                    dOut.copyTo(File(themeDir, "${tPrefix}depth.png"), overwrite = true)
-                    bOut.copyTo(File(themeDir, "${tPrefix}bg.png"), overwrite = true)
+            var newBg: Bitmap? = null
+            if (!isVideoTarget) {
+                newBg = createInpaintedBackground(context, fullPhoto, fullMask)
+                val bOut = File(context.filesDir, "${pfx}bg.png")
+                saveBitmap(newBg, bOut)
+
+                val activeId = context.getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
+                    .getString("active_theme_id", null)
+                if (activeId != null) {
+                    val themeDir = File(getRecentsRoot(context), activeId)
+                    if (themeDir.exists()) {
+                        val tPrefix = if (target == "home") "home_" else "lock_"
+                        dOut.copyTo(File(themeDir, "${tPrefix}depth.png"), overwrite = true)
+                        bOut.copyTo(File(themeDir, "${tPrefix}bg.png"), overwrite = true)
+                    }
                 }
             }
 
@@ -253,7 +319,7 @@ object DepthGenerator {
             val prevM = makePreviewCopy(fullMask)
             if (!fullPhoto.isRecycled) fullPhoto.recycle()
             if (fullMask !== editedMask && !fullMask.isRecycled) fullMask.recycle()
-            if (newBg !== fullPhoto && !newBg.isRecycled) newBg.recycle()
+            if (newBg != null && newBg !== fullPhoto && !newBg.isRecycled) newBg.recycle()
             OnnxAiEngine.releaseSessions()
             Pair(prevP, prevM)
         }

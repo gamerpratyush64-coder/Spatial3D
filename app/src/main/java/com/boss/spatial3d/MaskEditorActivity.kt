@@ -46,7 +46,12 @@ class MaskEditorActivity : AppCompatActivity() {
         btnLassoIsolate = findViewById(R.id.btnLassoIsolate)
         btnSaveMask = findViewById(R.id.btnSaveMask)
 
-        tvTitle.text = if (target == "home") "Magic Mask • Home" else "Magic Mask • Lock"
+        tvTitle.text = when (target) {
+            "home" -> "Magic Mask • Home"
+            "lock_video" -> "Magic Mask • Lock Video"
+            "home_video" -> "Magic Mask • Home Video"
+            else -> "Magic Mask • Lock"
+        }
 
         findViewById<MaterialButton>(R.id.btnMaskBack).setOnClickListener { finish() }
         findViewById<MaterialButton>(R.id.btnResetZoom).setOnClickListener { maskEditorView.resetZoom() }

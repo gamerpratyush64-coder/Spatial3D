@@ -75,6 +75,10 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
     @Volatile private var homeVideoFrameAvailable = false
     private var activeVideoSlot = -1 // 0=lock, 1=home
 
+    private val videoMaskTextures = IntArray(2) // 0=lock_video_depth, 1=home_video_depth
+    private var hasLockVideoMask = false
+    private var hasHomeVideoMask = false
+
     private var screenRatio = 0.46f
     private var lockRatio = 0.46f
     private var homeRatio = 0.46f
@@ -311,6 +315,9 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         uniform samplerExternalOES uVideoBg;
         uniform sampler2D uClock;
         uniform sampler2D uFrontOverlay;
+        uniform sampler2D uVideoMask;
+        uniform float uHasVideoMask;
+        uniform float uAntiShimmer;
         uniform vec2 uScale;
         uniform vec2 uOffset;
         uniform float uIntensity;
@@ -322,6 +329,20 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         uniform float uCropFlip;
         varying vec2 vScreenUV;
 
+        float sampleVideoMaskAA(vec2 uv) {
+            float c = texture2D(uVideoMask, uv).r;
+            if (uAntiShimmer < 0.5) {
+                return smoothstep(0.10, 0.90, c);
+            }
+            float d = 0.0014;
+            float avg = c * 0.40 +
+                texture2D(uVideoMask, clamp(uv + vec2(d, 0.0), 0.001, 0.999)).r * 0.15 +
+                texture2D(uVideoMask, clamp(uv - vec2(d, 0.0), 0.001, 0.999)).r * 0.15 +
+                texture2D(uVideoMask, clamp(uv + vec2(0.0, d), 0.001, 0.999)).r * 0.15 +
+                texture2D(uVideoMask, clamp(uv - vec2(0.0, d), 0.001, 0.999)).r * 0.15;
+            return smoothstep(0.12, 0.88, avg);
+        }
+
         void main() {
             vec2 p = (vScreenUV - 0.5 - uCropPan) / (uZoom * uCropZoom);
             p *= uScale;
@@ -330,13 +351,21 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             vec2 vidUV = clamp(rotP + 0.5 + uOffset * vec2(uIntensity * 0.35, uIntensity * 0.22), 0.001, 0.999);
             vec2 clockUV = clamp(vScreenUV - uOffset * vec2(uIntensity * 0.16, uIntensity * 0.10), 0.001, 0.999);
 
-            vec3 bgColor = texture2D(uVideoBg, vidUV).rgb;
+            vec3 vidColor = texture2D(uVideoBg, vidUV).rgb;
             vec4 behindTex = texture2D(uClock, clockUV);
             vec4 frontTex = texture2D(uFrontOverlay, clockUV);
+
+            // 1) Draw Behind-Subject Clock & Custom Text over video background
             float bAlpha = behindTex.a * uClockAlpha;
-            vec3 midColor = bgColor * (1.0 - bAlpha) + behindTex.rgb * uClockAlpha;
+            vec3 withBehind = vidColor * (1.0 - bAlpha) + behindTex.rgb * uClockAlpha;
+
+            // 2) Occlude Behind-Subject layer with the live video's foreground subject mask!
+            float fgAlpha = (uHasVideoMask > 0.5) ? sampleVideoMaskAA(vidUV) : 0.0;
+            vec3 afterDepth = mix(withBehind, vidColor, fgAlpha);
+
+            // 3) Draw In-Front Clock & Custom Text above the subject
             float fAlpha = frontTex.a * uClockAlpha;
-            vec3 finalColor = midColor * (1.0 - fAlpha) + frontTex.rgb * uClockAlpha;
+            vec3 finalColor = afterDepth * (1.0 - fAlpha) + frontTex.rgb * uClockAlpha;
             gl_FragColor = vec4(finalColor, 1.0);
         }
     """.trimIndent()
@@ -351,6 +380,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         videoProgram = createProgram(vertexShaderCode, videoFragmentShader)
         GLES20.glGenTextures(5, lockTextures, 0)
         GLES20.glGenTextures(5, homeTextures, 0)
+        GLES20.glGenTextures(2, videoMaskTextures, 0)
 
         val vTex = IntArray(2)
         GLES20.glGenTextures(2, vTex, 0)
@@ -500,9 +530,16 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, vidBehindTex)
             GLES20.glUniform1i(GLES20.glGetUniformLocation(videoProgram, "uClock"), 1)
+            val hasCurMask = if (useHomeSlot) hasHomeVideoMask else hasLockVideoMask
+            val curMaskTex = if (useHomeSlot) videoMaskTextures[1] else videoMaskTextures[0]
             GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, vidFrontTex)
             GLES20.glUniform1i(GLES20.glGetUniformLocation(videoProgram, "uFrontOverlay"), 2)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE3)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, curMaskTex)
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(videoProgram, "uVideoMask"), 3)
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uHasVideoMask"), if (hasCurMask) 1f else 0f)
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uAntiShimmer"), if (antiShimmerEnabled) 1f else 0f)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
             return
         }
@@ -651,8 +688,32 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
 
         lockVideoCrop = VideoCropConfig.load(context, "lock")
         homeVideoCrop = VideoCropConfig.load(context, "home")
+        loadVideoMasks()
         val wantHome = (targetTransition > 0.5f && useSeparateHomeVideo && homeMediaPlayer != null) || lockMediaPlayer == null
         syncActiveVideoPlayback(wantHome)
+    }
+
+    private fun loadVideoMasks() {
+        val maxTexDim = AppThemeConfig.getMaxTextureDim(context)
+        val lockMaskFile = File(context.filesDir, "lock_video_depth.png")
+        val lockBmp = decodeForTexture(lockMaskFile, maxTexDim, useRgb565 = false)
+        if (lockBmp != null) {
+            uploadMaskTexture(videoMaskTextures[0], lockBmp)
+            lockBmp.recycle()
+            hasLockVideoMask = true
+        } else {
+            hasLockVideoMask = false
+        }
+
+        val homeMaskFile = File(context.filesDir, "home_video_depth.png")
+        val homeBmp = decodeForTexture(homeMaskFile, maxTexDim, useRgb565 = false)
+        if (homeBmp != null) {
+            uploadMaskTexture(videoMaskTextures[1], homeBmp)
+            homeBmp.recycle()
+            hasHomeVideoMask = true
+        } else {
+            hasHomeVideoMask = false
+        }
     }
 
     private fun updateOverlayTextures() {
