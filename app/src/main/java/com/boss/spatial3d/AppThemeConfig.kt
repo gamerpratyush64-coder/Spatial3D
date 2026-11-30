@@ -33,6 +33,7 @@ object AppThemeConfig {
         ThemePalette("Lavender", Color.parseColor("#D0BCFF"), Color.parseColor("#381E72"), Color.parseColor("#381E72"), Color.parseColor("#EADDFF")),
         ThemePalette("Ocean", Color.parseColor("#7DD3FC"), Color.parseColor("#082F49"), Color.parseColor("#16384E"), Color.parseColor("#E0F2FE")),
         ThemePalette("Mint", Color.parseColor("#6EE7B7"), Color.parseColor("#064E3B"), Color.parseColor("#153B30"), Color.parseColor("#D1FAE5")),
+        ThemePalette("Rose Coral", Color.parseColor("#F28B82"), Color.parseColor("#420E12"), Color.parseColor("#3F1A1D"), Color.parseColor("#FFDAD6")),
         ThemePalette("Coral", Color.parseColor("#FDA4AF"), Color.parseColor("#4C0519"), Color.parseColor("#421D27"), Color.parseColor("#FFE4E6")),
         ThemePalette("Amber", Color.parseColor("#FCD34D"), Color.parseColor("#451A03"), Color.parseColor("#3F2E14"), Color.parseColor("#FEF3C7")),
         ThemePalette("Crimson", Color.parseColor("#FF5C77"), Color.parseColor("#FFFFFF"), Color.parseColor("#451924"), Color.parseColor("#FFD9DF")),

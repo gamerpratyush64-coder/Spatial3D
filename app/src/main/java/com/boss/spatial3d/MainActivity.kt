@@ -231,7 +231,7 @@ class MainActivity : AppCompatActivity() {
             pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }
 
-        findViewById<MaterialCardView>(R.id.btnSettingsTag).setOnClickListener { showEngineSettingsDialog() }
+        findViewById<MaterialCardView>(R.id.btnSettingsTag).setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
         findViewById<TextView>(R.id.btnHomeTextPill).setOnClickListener { openHomeTextStudio() }
         findViewById<TextView>(R.id.btnRotateLockPill).setOnClickListener { rotateWallpaper90("lock") }
         findViewById<TextView>(R.id.btnRotateHomePill).setOnClickListener { rotateWallpaper90("home") }
@@ -297,11 +297,15 @@ class MainActivity : AppCompatActivity() {
 
         val infoText = TextView(this).apply {
             text = """
-                Spatial3D • Version 5.0
+                Spatial3D • Version 5.1
                 Developer: dev.pr@tyush.404
                 Engine: OpenGL ES 2.0 + ONNX Neural AI (RMBG-1.4 & MI-GAN)
 
-                ━━ v5.0 (Current) ━━
+                ━━ v5.1 (Current) ━━
+                • Complete Material You / Android 17 UI Redesign across the Main Personalize screen and a brand-new full-screen Settings screen (grouped rounded section cards, clean list dividers, uppercase accent headers, sticky bottom pill CTA bar, and all OOS 17 icons preserved)
+                • Added Rose Coral (System UI) accent palette in Settings → Appearance & Accent Color
+
+                ━━ v5.0 ━━
                 • Fixed Live Video wallpaper freezing on Homescreen after unlocking or backing out of apps: replaced dual competing decoders with a single active MediaPlayer + instant slot switcher, unconditional SurfaceTexture buffer draining, and a 650ms Frame-Heartbeat Watchdog
                 • Added global 3D Depth Effect ON / OFF toggle (works across both Static 3D and Live Video wallpapers)
                 • Redesigned Live Video Settings UI for Spatial3D v5 with Material You / OOS 17 section cards (ACTIVE VIDEO SLOTS, ENGINE & PAUSE FIXES, AI & VISUALS) and bottom Cancel / Save & Apply pill bar while keeping all OOS 17 icons

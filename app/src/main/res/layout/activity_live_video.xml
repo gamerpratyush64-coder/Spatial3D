@@ -64,7 +64,7 @@
                 android:gravity="center"
                 android:paddingStart="12dp"
                 android:paddingEnd="12dp"
-                android:text="Spatial3D v5"
+                android:text="Spatial3D v5.1"
                 android:textColor="#D0BCFF"
                 android:textSize="11.5sp"
                 android:textStyle="bold" />

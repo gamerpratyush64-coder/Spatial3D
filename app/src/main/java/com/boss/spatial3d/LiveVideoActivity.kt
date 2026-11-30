@@ -343,7 +343,7 @@ class LiveVideoActivity : AppCompatActivity() {
         val lockFile = File(filesDir, "bg_video.mp4")
         val homeFile = File(filesDir, "home_video.mp4")
         val isVideoActive = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).getBoolean("use_video_bg", false)
-        tvLiveModeBadge.text = if (isVideoActive) "Active • v5" else "Spatial3D v5"
+        tvLiveModeBadge.text = if (isVideoActive) "Active • v5.1" else "Spatial3D v5.1"
 
         lifecycleScope.launch {
             val lockInfo = withContext(Dispatchers.IO) { extractVideoThumbAndMeta(lockFile) }
