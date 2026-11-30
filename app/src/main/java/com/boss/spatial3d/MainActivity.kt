@@ -504,7 +504,7 @@ class MainActivity : AppCompatActivity() {
         box.addView(infoText)
         scroll.addView(box)
 
-        AlertDialog.Builder(this)
+        AppThemeConfig.stylePopupDialog(this, AlertDialog.Builder(this)
             .setTitle("Spatial3D Info & Changelog")
             .setView(scroll)
             .setPositiveButton("Close", null)
@@ -1475,7 +1475,7 @@ class MainActivity : AppCompatActivity() {
                 TransitionConfig.save(this, cfg); updateTransitionBadge()
                 Toast.makeText(this, "Transition saved (${cfg.durationMs}ms)", Toast.LENGTH_SHORT).show()
             }
-            .setNegativeButton("Cancel", null).show()
+            .setNegativeButton("Cancel", null).create()).show()
     }
 
     private fun applyLiveWallpaper() {
