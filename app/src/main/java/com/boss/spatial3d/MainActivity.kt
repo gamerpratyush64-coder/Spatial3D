@@ -288,11 +288,15 @@ class MainActivity : AppCompatActivity() {
 
         val infoText = TextView(this).apply {
             text = """
-                Spatial3D • Version 4.9.2
+                Spatial3D • Version 4.9.3
                 Developer: Pratyush Waghmare (Boss)
                 Engine: OpenGL ES 2.0 + ONNX Neural AI (RMBG-1.4 & MI-GAN)
 
-                ━━ v4.9.2 (Current) ━━
+                ━━ v4.9.3 (Current) ━━
+                • Fixed Full Lockscreen Overlay sometimes letting the native system clock peek through (fixed SCREEN_OFF race where overlay closed before Keyguard finished locking + added 350ms lock-verify & 140ms wake re-assertion)
+                • Fixed direct Screen-OFF → Fingerprint → Home unlock flashing the Lockscreen wallpaper and playing a delayed transition (now snaps straight to Homescreen immediately while preserving Lock → Home transitions when unlocking from an awake lockscreen)
+
+                ━━ v4.9.2 ━━
                 • Toggling 2GB / Low-RAM Mode ON now unlocks a Resolution & AI Scale slider (35%–100% in 5% steps) with live pixel & color-format readout
                 • Dynamically scales wallpaper textures, cropper export, clock/text overlays, MI-GAN AI ROI, texture bit-depth (RGB565 ≤85%, ARGB >85%), and ONNX thread count (1-thread ≤75%, 2-thread >75%)
                 • Live Wallpaper now auto-reloads textures immediately when Low-RAM Mode or Resolution Scale is changed in Settings

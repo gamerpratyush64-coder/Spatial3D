@@ -52,6 +52,8 @@ class SpatialWallpaperService : WallpaperService() {
 
         private var pendingUnlockAnim = false
         private var unlockTimestampMs = 0L
+        private var screenOnTimestampMs = 0L
+        private var wasAwakeOnLockscreen = false
         private var lastTextureSignature = ""
         private var lastOverlaySignature = ""
 
@@ -107,10 +109,37 @@ class SpatialWallpaperService : WallpaperService() {
             mainHandler.postDelayed(deferredPauseRunnable, 65L)
         }
 
+        private fun snapToHomescreenImmediately() {
+            mainHandler.removeCallbacks(deferredPauseRunnable)
+            pendingUnlockAnim = false
+            wasAwakeOnLockscreen = false
+            setRenderBoost(false)
+            renderer.targetTransition = 1f
+            renderer.transitionProgress = 1f
+            renderer.targetClockAlpha = 0f
+            renderer.clockAlpha = 0f
+            if (isGlPaused) {
+                isGlPaused = false
+                glSurfaceView?.onResume()
+            }
+            glSurfaceView?.requestRender()
+        }
+
+        private fun isDirectOffToHomeUnlock(): Boolean {
+            val now = SystemClock.uptimeMillis()
+            // If screen was off or just woke up < 650ms ago (direct fingerprint unlock from black screen)
+            return !wasAwakeOnLockscreen || (screenOnTimestampMs > 0L && (now - screenOnTimestampMs) < 650L)
+        }
+
         private fun triggerImmediateUnlockTransition() {
             if (renderer.targetTransition >= 0.99f) return
             unlockTimestampMs = SystemClock.uptimeMillis()
             pendingUnlockAnim = false
+            if (isDirectOffToHomeUnlock()) {
+                snapToHomescreenImmediately()
+                return
+            }
+            wasAwakeOnLockscreen = false
             if (renderer.transitionProgress < 0.14f) renderer.transitionProgress = 0.14f
             renderer.targetTransition = 1f
             renderer.targetClockAlpha = 0f
@@ -128,7 +157,10 @@ class SpatialWallpaperService : WallpaperService() {
                     }
                     Intent.ACTION_USER_PRESENT -> {
                         unlockTimestampMs = SystemClock.uptimeMillis()
-                        if (isVisibleNow) {
+                        if (isDirectOffToHomeUnlock()) {
+                            // Direct fingerprint unlock from screen-off -> snap straight to Homescreen with zero lock flash
+                            snapToHomescreenImmediately()
+                        } else if (isVisibleNow) {
                             triggerImmediateUnlockTransition()
                         } else {
                             pendingUnlockAnim = true
@@ -137,24 +169,25 @@ class SpatialWallpaperService : WallpaperService() {
                         }
                     }
                     Intent.ACTION_SCREEN_OFF -> {
+                        wasAwakeOnLockscreen = false
+                        screenOnTimestampMs = 0L
                         preRenderLockscreenFrameAndPause()
                     }
                     Intent.ACTION_SCREEN_ON -> {
+                        screenOnTimestampMs = SystemClock.uptimeMillis()
                         val locked = isPreview || keyguardManager.isKeyguardLocked
                         if (locked) {
+                            wasAwakeOnLockscreen = true
                             pendingUnlockAnim = false
                             renderer.targetTransition = 0f
                             renderer.transitionProgress = 0f
                             val hasLockOverlay = renderer.clockConfig.enabled || CustomTextStore.load(applicationContext, "lock").isNotEmpty()
                             renderer.targetClockAlpha = if (hasLockOverlay) 1f else 0f
                             renderer.clockAlpha = renderer.targetClockAlpha
+                            if (isVisibleNow) glSurfaceView?.requestRender()
                         } else {
-                            renderer.targetTransition = 1f
-                            renderer.transitionProgress = 1f
-                            renderer.targetClockAlpha = 0f
-                            renderer.clockAlpha = 0f
+                            snapToHomescreenImmediately()
                         }
-                        if (isVisibleNow) glSurfaceView?.requestRender()
                     }
                 }
             }
@@ -277,14 +310,19 @@ class SpatialWallpaperService : WallpaperService() {
                 val hasLockOverlay = renderer.clockConfig.enabled || CustomTextStore.load(applicationContext, "lock").isNotEmpty()
 
                 if (locked) {
+                    if (powerManager.isInteractive) {
+                        wasAwakeOnLockscreen = true
+                        if (screenOnTimestampMs == 0L) screenOnTimestampMs = SystemClock.uptimeMillis()
+                    }
                     pendingUnlockAnim = false
                     renderer.targetTransition = 0f
                     renderer.transitionProgress = 0f
                     renderer.targetClockAlpha = if (hasLockOverlay) 1f else 0f
                     renderer.clockAlpha = renderer.targetClockAlpha
                 } else {
-                    val justUnlocked = pendingUnlockAnim && (SystemClock.uptimeMillis() - unlockTimestampMs) < 900L
+                    val justUnlocked = pendingUnlockAnim && !isDirectOffToHomeUnlock() && (SystemClock.uptimeMillis() - unlockTimestampMs) < 900L
                     pendingUnlockAnim = false
+                    wasAwakeOnLockscreen = false
                     renderer.targetTransition = 1f
                     renderer.targetClockAlpha = 0f
                     if (justUnlocked) {

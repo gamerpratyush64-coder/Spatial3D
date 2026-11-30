@@ -12,13 +12,18 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
 
 class LockOverlayService : Service() {
 
     private var screenReceiver: BroadcastReceiver? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private var pendingCheckRunnable: Runnable? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -36,6 +41,7 @@ class LockOverlayService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        pendingCheckRunnable?.let { handler.removeCallbacks(it) }
         screenReceiver?.let {
             try { unregisterReceiver(it) } catch (_: Exception) {}
         }
@@ -88,21 +94,45 @@ class LockOverlayService : Service() {
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
         }
         screenReceiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context, intent: Intent) {
                 if (!isEnabled(ctx) || !Settings.canDrawOverlays(ctx)) return
                 if (!DepthGenerator.hasAnyWallpaper(ctx)) return
 
+                pendingCheckRunnable?.let { handler.removeCallbacks(it) }
+
                 when (intent.action) {
                     Intent.ACTION_SCREEN_OFF -> {
-                        launchOverlay(ctx)
+                        // Launch immediately AND re-verify after 350ms once Keyguard finishes locking
+                        launchOverlay(ctx, fromScreenOff = true)
+                        val r = Runnable {
+                            val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
+                            if (!pm.isInteractive && isEnabled(ctx)) {
+                                launchOverlay(ctx, fromScreenOff = true)
+                            }
+                        }
+                        pendingCheckRunnable = r
+                        handler.postDelayed(r, 350L)
                     }
                     Intent.ACTION_SCREEN_ON -> {
                         val km = ctx.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
                         if (km.isKeyguardLocked) {
-                            launchOverlay(ctx)
+                            launchOverlay(ctx, fromScreenOff = false)
+                            // Second check at 140ms catches slow OEM Keyguard redraws that try to steal focus
+                            val r = Runnable {
+                                if (km.isKeyguardLocked && isEnabled(ctx) && !LockOverlayActivity.isActiveOnScreen) {
+                                    launchOverlay(ctx, fromScreenOff = false)
+                                }
+                            }
+                            pendingCheckRunnable = r
+                            handler.postDelayed(r, 140L)
                         }
+                    }
+                    Intent.ACTION_USER_PRESENT -> {
+                        // Cancel any pending overlay re-launch on instant fingerprint unlock
+                        pendingCheckRunnable?.let { handler.removeCallbacks(it) }
                     }
                 }
             }
@@ -114,12 +144,14 @@ class LockOverlayService : Service() {
         }
     }
 
-    private fun launchOverlay(ctx: Context) {
+    private fun launchOverlay(ctx: Context, fromScreenOff: Boolean) {
         try {
             val i = Intent(ctx, LockOverlayActivity::class.java).apply {
+                putExtra("from_screen_off", fromScreenOff)
                 addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
                         Intent.FLAG_ACTIVITY_NO_ANIMATION or
                         Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
                 )

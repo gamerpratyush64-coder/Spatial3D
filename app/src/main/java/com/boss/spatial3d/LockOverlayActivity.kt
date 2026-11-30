@@ -15,6 +15,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
@@ -40,6 +42,8 @@ class LockOverlayActivity : AppCompatActivity(), SensorEventListener {
     private lateinit var glView: GLSurfaceView
     private lateinit var renderer: SpatialRenderer
     private lateinit var keyguardManager: KeyguardManager
+    private lateinit var powerManager: PowerManager
+    private var launchedFromScreenOffMs = 0L
     private lateinit var sensorManager: SensorManager
 
     private var tiltSensor: Sensor? = null
@@ -82,6 +86,10 @@ class LockOverlayActivity : AppCompatActivity(), SensorEventListener {
 
         // If user disabled overlay or device is already unlocked, bail out immediately
         keyguardManager = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+        powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+        if (intent?.getBooleanExtra("from_screen_off", false) == true) {
+            launchedFromScreenOffMs = SystemClock.uptimeMillis()
+        }
         if (!LockOverlayService.isEnabled(this)) {
             finishNoAnim()
             return
@@ -198,12 +206,35 @@ class LockOverlayActivity : AppCompatActivity(), SensorEventListener {
         snappyGyro = prefs.getBoolean("snappy_gyro", true)
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra("from_screen_off", false)) {
+            launchedFromScreenOffMs = SystemClock.uptimeMillis()
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applyEdgeToEdgeFullscreen()
+    }
+
     override fun onResume() {
         super.onResume()
-        if (!LockOverlayService.isEnabled(this) || !keyguardManager.isKeyguardLocked) {
+        if (!LockOverlayService.isEnabled(this)) {
             finishNoAnim()
             return
         }
+        // CRITICAL FIX: During SCREEN_OFF, Android often fires ACTION_SCREEN_OFF 150-500ms BEFORE
+        // keyguardManager.isKeyguardLocked turns true. Only auto-close if the screen is actually AWAKE
+        // AND unlocked (not during the screen-off lock transition)!
+        val inScreenOffLockGrace = !powerManager.isInteractive ||
+            (launchedFromScreenOffMs > 0L && (SystemClock.uptimeMillis() - launchedFromScreenOffMs) < 1200L)
+        if (!keyguardManager.isKeyguardLocked && !inScreenOffLockGrace) {
+            finishNoAnim()
+            return
+        }
+        isActiveOnScreen = true
         isDismissing = false
         rootContainer.translationY = 0f
         rootContainer.alpha = 1f
@@ -226,6 +257,7 @@ class LockOverlayActivity : AppCompatActivity(), SensorEventListener {
 
     override fun onPause() {
         super.onPause()
+        isActiveOnScreen = false
         sensorManager.unregisterListener(this)
         tickHandler.removeCallbacks(clockTicker)
         glView.onPause()
@@ -233,6 +265,7 @@ class LockOverlayActivity : AppCompatActivity(), SensorEventListener {
 
     override fun onDestroy() {
         super.onDestroy()
+        isActiveOnScreen = false
         sensorManager.unregisterListener(this)
         tickHandler.removeCallbacks(clockTicker)
         unlockReceiver?.let {
@@ -382,4 +415,9 @@ class LockOverlayActivity : AppCompatActivity(), SensorEventListener {
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+
+    companion object {
+        @Volatile
+        var isActiveOnScreen = false
+    }
 }
