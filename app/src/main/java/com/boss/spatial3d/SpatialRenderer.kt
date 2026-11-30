@@ -537,7 +537,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
     private fun updateOverlayTextures() {
         val lowRam = AppThemeConfig.isLowRamMode(context)
         val cw = AppThemeConfig.getOverlayWidth(context)
-        val ch = (cw / screenRatio).toInt().coerceIn(480, if (lowRam) 1120 else 1680)
+        val ch = (cw / screenRatio).toInt().coerceIn(320, if (lowRam) (cw * 2.4f).toInt().coerceAtMost(1680) else 1680)
         val lockTexts = CustomTextStore.load(context, "lock")
         val homeTexts = CustomTextStore.load(context, "home")
 
@@ -605,17 +605,17 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
     }
 
     private fun loadTextures() {
-        val lowRam = AppThemeConfig.isLowRamMode(context)
+        val useRgb565 = AppThemeConfig.useRgb565Textures(context)
         val maxTexDim = AppThemeConfig.getMaxTextureDim(context)
-        val useMipmap = antiShimmerEnabled && !lowRam
+        val useMipmap = antiShimmerEnabled && !useRgb565
 
         val photoFile = File(context.filesDir, "photo.png")
         val depthFile = File(context.filesDir, "depth.png")
         val bgFile = File(context.filesDir, "bg.png")
         if (photoFile.exists() && depthFile.exists()) {
-            val photoBmp = decodeForTexture(photoFile, maxTexDim, useRgb565 = lowRam)
+            val photoBmp = decodeForTexture(photoFile, maxTexDim, useRgb565 = useRgb565)
             val depthBmp = decodeForTexture(depthFile, maxTexDim, useRgb565 = false)
-            val bgBmp = decodeForTexture(bgFile, maxTexDim, useRgb565 = lowRam)
+            val bgBmp = decodeForTexture(bgFile, maxTexDim, useRgb565 = useRgb565)
             if (photoBmp != null && depthBmp != null) {
                 lockRatio = photoBmp.width.toFloat() / photoBmp.height.toFloat()
                 uploadTexture(lockTextures[0], bgBmp ?: photoBmp, useMipmap = useMipmap)
@@ -636,9 +636,9 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         val hDepthFile = File(context.filesDir, "home_depth.png")
         val hBgFile = File(context.filesDir, "home_bg.png")
         if (hPhotoFile.exists() && hDepthFile.exists()) {
-            val hp = decodeForTexture(hPhotoFile, maxTexDim, useRgb565 = lowRam)
+            val hp = decodeForTexture(hPhotoFile, maxTexDim, useRgb565 = useRgb565)
             val hd = decodeForTexture(hDepthFile, maxTexDim, useRgb565 = false)
-            val hb = decodeForTexture(hBgFile, maxTexDim, useRgb565 = lowRam)
+            val hb = decodeForTexture(hBgFile, maxTexDim, useRgb565 = useRgb565)
             if (hp != null && hd != null) {
                 homeRatio = hp.width.toFloat() / hp.height.toFloat()
                 uploadTexture(homeTextures[0], hb ?: hp, useMipmap = useMipmap)

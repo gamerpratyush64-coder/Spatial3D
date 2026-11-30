@@ -79,7 +79,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="v4.9.1"
+                        android:text="v4.9.2"
                         android:textColor="#A0ABC0"
                         android:textSize="12sp"
                         android:textStyle="bold" />
@@ -698,7 +698,7 @@
             android:layout_marginTop="14dp"
             android:layout_marginBottom="10dp"
             android:gravity="center"
-            android:text="Spatial3D v4.9.1 • Developed by Pratyush Waghmare (Boss)"
+            android:text="Spatial3D v4.9.2 • Developed by Pratyush Waghmare (Boss)"
             android:textColor="#6B7280"
             android:textSize="11sp" />
     </LinearLayout>

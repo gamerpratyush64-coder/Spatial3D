@@ -288,11 +288,16 @@ class MainActivity : AppCompatActivity() {
 
         val infoText = TextView(this).apply {
             text = """
-                Spatial3D • Version 4.9.1
+                Spatial3D • Version 4.9.2
                 Developer: Pratyush Waghmare (Boss)
                 Engine: OpenGL ES 2.0 + ONNX Neural AI (RMBG-1.4 & MI-GAN)
 
-                ━━ v4.9.1 (Current) ━━
+                ━━ v4.9.2 (Current) ━━
+                • Toggling 2GB / Low-RAM Mode ON now unlocks a Resolution & AI Scale slider (35%–100% in 5% steps) with live pixel & color-format readout
+                • Dynamically scales wallpaper textures, cropper export, clock/text overlays, MI-GAN AI ROI, texture bit-depth (RGB565 ≤85%, ARGB >85%), and ONNX thread count (1-thread ≤75%, 2-thread >75%)
+                • Live Wallpaper now auto-reloads textures immediately when Low-RAM Mode or Resolution Scale is changed in Settings
+
+                ━━ v4.9.1 ━━
                 • Added Automatic 2GB / Low-RAM Mode (auto-enabled on ≤3 GB RAM phones like Samsung Galaxy A10s, plus manual ON/OFF toggle in Settings)
                 • Cut Live Wallpaper VRAM by ~65% on 2GB phones: 1280px RGB_565 textures, 480px clock overlays, GL_LUMINANCE masks, no mipmaps, and skipping unused Home textures in Single Mode
                 • Cut AI & Cropper peak RAM: 1280px decode/crop cap, 384px MI-GAN ROI, 1-thread ONNX inference, immediate session unload after each pass, and android:largeHeap="true"
@@ -765,6 +770,7 @@ class MainActivity : AppCompatActivity() {
         var snappyGyro = prefs.getBoolean("snappy_gyro", true)
         var lockOverlayEnabled = LockOverlayService.isEnabled(this)
         var lowRamMode = AppThemeConfig.isLowRamMode(this)
+        var lowRamScalePct = AppThemeConfig.getResolutionScalePercent(this)
         val totalRamGb = String.format(java.util.Locale.US, "%.1f", AppThemeConfig.getDeviceTotalRamGb(this))
 
         val root = LinearLayout(this).apply {
@@ -834,13 +840,82 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(swLockOverlay)
 
+        val pal = AppThemeConfig.getPalette(this)
+        val lowRamSliderCard = MaterialCardView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(4); bottomMargin = dp(8) }
+            radius = dp(13).toFloat()
+            setCardBackgroundColor(Color.parseColor("#1D1E25"))
+            strokeWidth = dp(1)
+            strokeColor = Color.parseColor("#2E303B")
+            cardElevation = 0f
+            visibility = if (lowRamMode) View.VISIBLE else View.GONE
+        }
+        val sliderInner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        val resHeaderRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, dp(4))
+        }
+        val tvResScaleVal = TextView(this).apply {
+            text = "$lowRamScalePct%"
+            textSize = 12.5f
+            setTextColor(pal.accent)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+        }
+        resHeaderRow.addView(TextView(this).apply {
+            text = "Resolution & AI Scale"
+            textSize = 12.5f
+            setTextColor(Color.WHITE)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        resHeaderRow.addView(tvResScaleVal)
+
+        val tvResSummary = TextView(this).apply {
+            text = AppThemeConfig.formatResolutionScaleSummary(lowRamScalePct)
+            textSize = 11f
+            setTextColor(Color.parseColor("#A0ABC0"))
+            setLineSpacing(2f, 1.15f)
+            setPadding(0, dp(4), 0, 0)
+        }
+
+        val seekResScale = SeekBar(this).apply {
+            max = 13 // 35% to 100% in 5% steps
+            progress = ((lowRamScalePct - 35) / 5).coerceIn(0, 13)
+            progressTintList = ColorStateList.valueOf(pal.accent)
+            thumbTintList = ColorStateList.valueOf(pal.onContainer)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    lowRamScalePct = (35 + p * 5).coerceIn(35, 100)
+                    tvResScaleVal.text = "$lowRamScalePct%"
+                    tvResSummary.text = AppThemeConfig.formatResolutionScaleSummary(lowRamScalePct)
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        }
+
+        sliderInner.addView(resHeaderRow)
+        sliderInner.addView(seekResScale)
+        sliderInner.addView(tvResSummary)
+        lowRamSliderCard.addView(sliderInner)
+
         val swLowRam = SwitchMaterial(this).apply {
             text = "2GB / Low-RAM Mode (Detected: ${totalRamGb} GB RAM)"
             setTextColor(Color.WHITE)
             isChecked = lowRamMode
-            setOnCheckedChangeListener { _, checked -> lowRamMode = checked }
+            setOnCheckedChangeListener { _, checked ->
+                lowRamMode = checked
+                lowRamSliderCard.visibility = if (checked) View.VISIBLE else View.GONE
+            }
         }
         root.addView(swLowRam)
+        root.addView(lowRamSliderCard)
 
         fun syncModeBtns() {
             val onBg = ColorStateList.valueOf(Color.parseColor("#D0BCFF"))
@@ -967,6 +1042,7 @@ class MainActivity : AppCompatActivity() {
                 AppThemeConfig.setButtonScale(this, chosenBtnScale)
                 AppThemeConfig.setTextScale(this, chosenTxtScale)
                 AppThemeConfig.setLowRamMode(this, lowRamMode)
+                AppThemeConfig.setResolutionScalePercent(this, lowRamScalePct)
                 AppThemeConfig.applyToActivity(this)
                 if (lockOverlayEnabled && !android.provider.Settings.canDrawOverlays(this)) {
                     LockOverlayService.setEnabled(this, true)

@@ -81,12 +81,49 @@ object AppThemeConfig {
             .edit().putBoolean("low_ram_mode", enabled).apply()
     }
 
-    fun getMaxPhotoDim(context: Context): Int = if (isLowRamMode(context)) 1280 else 2400
-    fun getMaxCropOutDim(context: Context): Int = if (isLowRamMode(context)) 1280 else 2200
-    fun getMaxTextureDim(context: Context): Int = if (isLowRamMode(context)) 1280 else 2400
-    fun getOverlayWidth(context: Context): Int = if (isLowRamMode(context)) 480 else 720
-    fun getMiganMaxRoi(context: Context): Int = if (isLowRamMode(context)) 384 else 640
-    fun getOnnxThreads(context: Context): Int = if (isLowRamMode(context)) 1 else 2
+    fun getResolutionScalePercent(context: Context): Int =
+        context.getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
+            .getInt("low_ram_res_scale_pct", 55).coerceIn(35, 100)
+
+    fun setResolutionScalePercent(context: Context, pct: Int) {
+        context.getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
+            .edit().putInt("low_ram_res_scale_pct", pct.coerceIn(35, 100)).apply()
+    }
+
+    private fun align8(v: Int): Int = ((v + 4) / 8) * 8
+
+    fun calcScaledDim(baseDim: Int, minDim: Int, pct: Int): Int =
+        align8((baseDim * (pct.coerceIn(35, 100) / 100f)).toInt()).coerceIn(minDim, baseDim)
+
+    fun getMaxPhotoDim(context: Context): Int =
+        if (isLowRamMode(context)) calcScaledDim(2400, 720, getResolutionScalePercent(context)) else 2400
+
+    fun getMaxCropOutDim(context: Context): Int =
+        if (isLowRamMode(context)) calcScaledDim(2200, 720, getResolutionScalePercent(context)) else 2200
+
+    fun getMaxTextureDim(context: Context): Int =
+        if (isLowRamMode(context)) calcScaledDim(2400, 720, getResolutionScalePercent(context)) else 2400
+
+    fun getOverlayWidth(context: Context): Int =
+        if (isLowRamMode(context)) calcScaledDim(720, 320, getResolutionScalePercent(context)) else 720
+
+    fun getMiganMaxRoi(context: Context): Int =
+        if (isLowRamMode(context)) calcScaledDim(640, 256, getResolutionScalePercent(context)) else 640
+
+    fun useRgb565Textures(context: Context): Boolean =
+        isLowRamMode(context) && getResolutionScalePercent(context) <= 85
+
+    fun getOnnxThreads(context: Context): Int =
+        if (isLowRamMode(context) && getResolutionScalePercent(context) <= 75) 1 else 2
+
+    fun formatResolutionScaleSummary(pct: Int): String {
+        val tex = calcScaledDim(2400, 720, pct)
+        val ov = calcScaledDim(720, 320, pct)
+        val ai = calcScaledDim(640, 256, pct)
+        val colorFmt = if (pct <= 85) "16-bit RGB565" else "32-bit ARGB"
+        val threads = if (pct <= 75) "1-Thread AI" else "2-Thread AI"
+        return "Wallpaper: ${tex}px • Clock: ${ov}px • AI: ${ai}px\n$colorFmt • $threads"
+    }
 
     fun getPaletteIndex(context: Context): Int =
         context.getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)

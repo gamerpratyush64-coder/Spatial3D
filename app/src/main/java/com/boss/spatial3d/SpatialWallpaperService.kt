@@ -206,7 +206,14 @@ class SpatialWallpaperService : WallpaperService() {
             }
         }
 
-        private fun computeTextureSignature(useVideo: Boolean, antiShimmer: Boolean, liteMask: Boolean): String {
+        private fun computeTextureSignature(
+            useVideo: Boolean,
+            antiShimmer: Boolean,
+            liteMask: Boolean,
+            lowRam: Boolean,
+            resScalePct: Int,
+            useSeparateHome: Boolean
+        ): String {
             val dir = applicationContext.filesDir
             val p = File(dir, "photo.png").lastModified()
             val d = File(dir, "depth.png").lastModified()
@@ -215,7 +222,7 @@ class SpatialWallpaperService : WallpaperService() {
             val hd = File(dir, "home_depth.png").lastModified()
             val hb = File(dir, "home_bg.png").lastModified()
             val v = File(dir, "bg_video.mp4").lastModified()
-            return "$useVideo|$antiShimmer|$liteMask|$p|$d|$b|$hp|$hd|$hb|$v"
+            return "$useVideo|$antiShimmer|$liteMask|$lowRam|$resScalePct|$useSeparateHome|$p|$d|$b|$hp|$hd|$hb|$v"
         }
 
         private fun computeOverlaySignature(): String {
@@ -247,10 +254,13 @@ class SpatialWallpaperService : WallpaperService() {
                 renderer.clockConfig = ClockConfig.load(applicationContext)
                 renderer.transitionConfig = TransitionConfig.load(applicationContext)
 
-                val texSig = computeTextureSignature(useVideo, antiShimmer, liteMask)
+                val lowRam = AppThemeConfig.isLowRamMode(applicationContext)
+                val resScalePct = AppThemeConfig.getResolutionScalePercent(applicationContext)
+                val texSig = computeTextureSignature(useVideo, antiShimmer, liteMask, lowRam, resScalePct, renderer.useSeparateHome)
                 if (texSig != lastTextureSignature) {
                     lastTextureSignature = texSig
                     renderer.needsReload = true
+                    renderer.needsClockRedraw = true
                 }
 
                 val ovSig = computeOverlaySignature()
