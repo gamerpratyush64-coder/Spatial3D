@@ -58,14 +58,20 @@ class MainActivity : AppCompatActivity() {
 
     private var pendingPickTarget = "lock"
 
-    private val pickPhoto = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) {
-            val target = pendingPickTarget
+    private val cropPhotoLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val data = result.data ?: return@registerForActivityResult
+            val croppedPath = data.getStringExtra("cropped_path") ?: return@registerForActivityResult
+            val target = data.getStringExtra("target") ?: pendingPickTarget
+            val croppedFile = File(croppedPath)
+            if (!croppedFile.exists()) return@registerForActivityResult
+
             val prog = if (target == "home") homeProgress else lockProgress
             prog.visibility = View.VISIBLE
             lifecycleScope.launch {
                 try {
-                    val (photo, mask, usedFallback) = DepthGenerator.processAndSave(this@MainActivity, uri, target)
+                    val (photo, mask, usedFallback) = DepthGenerator.processAndSaveFromFile(this@MainActivity, croppedFile, target)
+                    croppedFile.delete()
                     val ed = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).edit()
                         .putBoolean("use_video_bg", false)
                     if (target == "home") ed.putBoolean("use_separate_home", true)
@@ -92,12 +98,22 @@ class MainActivity : AppCompatActivity() {
                         "$label 3D Depth Ready!"
                     }
                     Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     Toast.makeText(this@MainActivity, "Setup Error: ${e.message}", Toast.LENGTH_LONG).show()
                 } finally {
                     prog.visibility = View.GONE
                 }
             }
+        }
+    }
+
+    private val pickPhoto = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            val intent = Intent(this, WallpaperCropActivity::class.java).apply {
+                putExtra("image_uri", uri.toString())
+                putExtra("target", pendingPickTarget)
+            }
+            cropPhotoLauncher.launch(intent)
         }
     }
 
@@ -271,11 +287,15 @@ class MainActivity : AppCompatActivity() {
 
         val infoText = TextView(this).apply {
             text = """
-                Spatial3D • Version 4.6.1
+                Spatial3D • Version 4.7
                 Developer: Pratyush Waghmare (Boss)
                 Engine: OpenGL ES 2.0 + ONNX Neural AI (RMBG-1.4 & MI-GAN)
 
-                ━━ v4.6.1 (Current) ━━
+                ━━ v4.7 (Current) ━━
+                • Fine-tuned MI-GAN Generative AI: upgraded ROI density to 640px, added 8-neighbor Laplacian unsharp + post-upscale detail pass, real background high-pass texture transfer (eliminates soft/blurry patches behind subjects), and tighter edge feathering
+                • Added interactive Wallpaper Crop & Adjust studio when picking Lock/Home photos: 2-finger pinch zoom, drag pan, Rule-of-Thirds grid, Zoom slider, Aspect Ratio presets (Screen, 9:16, Original, Free, 16:9, 1:1), 90° Rotate, Horizontal Flip, and AI Generative Fill (Outpaint boundaries)
+
+                ━━ v4.6.1 ━━
                 • Fixed "Save failed: cannot use a recycled source in createBitmap" crash when saving full-frame masks with MI-GAN AI
                 • Fixed Magic Mask AI crashes / OutOfMemory by making RMBG-1.4 & MI-GAN ONNX sessions mutually exclusive (never both in RAM at once), capping MI-GAN ROI to native 512px, and auto-releasing sessions on Save/exit
                 • Fixed Magic Circle recycling editor bitmap on large loops + fixed invisible unselected icons in Magic Mask

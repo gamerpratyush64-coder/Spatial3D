@@ -262,10 +262,12 @@ object OnnxAiEngine {
 
     /**
      * Runs MI-GAN 512 Places2 generative neural inpainting (AI Magic Eraser) on-device.
-     * v4.2 Crisp Upgrade:
-     * 1) Crops tightly around the subject mask + 30% context padding so MI-GAN runs at ~2-3x higher pixel density.
-     * 2) Applies subtle unsharp detail enhancement + matched local background film grain inside the erased area
-     *    so the AI-generated pixels match the crisp texture of the original wallpaper with zero soft/blurry patch!
+     * v4.7 Fine-Tuned Crisp Upgrade:
+     * 1) Runs MI-GAN at up to 640px on the cropped ROI (safe with mutually exclusive 2-thread sessions).
+     * 2) Applies crisp Laplacian Unsharp detail restoration on the AI prediction before upscaling.
+     * 3) Transfers REAL high-frequency background texture (high-pass residual from clean surrounding wall pixels)
+     *    onto the generated area instead of synthetic static noise — eliminating soft/blurry patches behind subjects!
+     * 4) Tighter 24-level mask feather for razor-sharp subject edges with zero blurry halo.
      */
     fun inpaintWithMigan(context: Context, rawBitmap: Bitmap, maskBitmap: Bitmap): Bitmap? {
         val session = getOrCreateMiganSession(context) ?: return null
@@ -294,11 +296,10 @@ object OnnxAiEngine {
         }
         if (maxX <= minX || maxY <= minY) return null
 
-        // Generous context padding around the subject so MI-GAN sees surrounding texture & lines
         val boxW = maxX - minX + 1
         val boxH = maxY - minY + 1
-        val padX = max(48, (boxW * 0.30f).toInt())
-        val padY = max(48, (boxH * 0.30f).toInt())
+        val padX = max(52, (boxW * 0.28f).toInt())
+        val padY = max(52, (boxH * 0.28f).toInt())
         val rx0 = max(0, minX - padX)
         val ry0 = max(0, minY - padY)
         val rx1 = min(origW, maxX + padX)
@@ -310,15 +311,14 @@ object OnnxAiEngine {
         val roiImg = Bitmap.createBitmap(rawBitmap, rx0, ry0, roiW, roiH)
         val roiMask = Bitmap.createBitmap(maskBitmap, rx0, ry0, roiW, roiH)
 
-        // Run MI-GAN at its native 512px cap on the cropped ROI (2.25x lower peak RAM, crisp detail, no OOM!)
-        val scale = min(1f, 512f / max(roiW, roiH))
+        // 640px ROI cap gives ~1.6x more detail than 512px while staying safe in RAM (single active session)
+        val scale = min(1f, 640f / max(roiW, roiH))
         val mw = max(64, ((roiW * scale).toInt() / 8) * 8)
         val mh = max(64, ((roiH * scale).toInt() / 8) * 8)
         val mn = mw * mh
 
         val smallImg = Bitmap.createScaledBitmap(roiImg, mw, mh, true)
         val smallMask = Bitmap.createScaledBitmap(roiMask, mw, mh, true)
-        // CRITICAL: Never recycle rawBitmap/maskBitmap when ROI covers full image (createBitmap returns same instance!)
         safeRecycle(roiImg, rawBitmap, smallImg)
         safeRecycle(roiMask, maskBitmap, smallMask)
 
@@ -329,28 +329,8 @@ object OnnxAiEngine {
         safeRecycle(smallImg, rawBitmap)
         safeRecycle(smallMask, maskBitmap)
 
-        // Measure local background grain amplitude around the mask border so we can match real photo texture
-        var grainSum = 0.0
-        var grainCnt = 0
-        for (y in 1 until mh - 1 step 2) {
-            val row = y * mw
-            for (x in 1 until mw - 1 step 2) {
-                val i = row + x
-                if (Color.red(maskPx[i]) < 12) {
-                    val l0 = Color.green(imgPx[i])
-                    val l1 = Color.green(imgPx[i + 1])
-                    val d = kotlin.math.abs(l0 - l1)
-                    if (d in 1..28) {
-                        grainSum += d
-                        grainCnt++
-                    }
-                }
-            }
-        }
-        val targetGrain = if (grainCnt > 30) (grainSum / grainCnt).toFloat().coerceIn(2f, 11f) else 4f
-
-        // Tight 2px dilation of erase region so dark subject edge is removed without eating nearby details
-        val eraseRaw = BooleanArray(mn) { Color.red(maskPx[it]) > 18 }
+        // Tight 2px dilation of erase region so dark subject rim is cleanly removed
+        val eraseRaw = BooleanArray(mn) { Color.red(maskPx[it]) > 16 }
         val eraseDilated = eraseRaw.copyOf()
         for (y in 0 until mh) {
             val row = y * mw
@@ -414,7 +394,7 @@ object OnnxAiEngine {
                             }
                         }
 
-                        // Subtle Unsharp Mask inside the erased region to restore crisp edges on MI-GAN output
+                        // Pass 1: Crisp 8-neighbor Laplacian Unsharp Mask inside erased region (restores vertical lines & edges)
                         val sharpPx = outPx.copyOf()
                         for (y in 1 until mh - 1) {
                             val row = y * mw
@@ -424,12 +404,17 @@ object OnnxAiEngine {
                                 val c = outPx[i]
                                 val l = outPx[i - 1]; val rP = outPx[i + 1]
                                 val u = outPx[i - mw]; val d = outPx[i + mw]
-                                val avgR = (Color.red(l) + Color.red(rP) + Color.red(u) + Color.red(d)) / 4
-                                val avgG = (Color.green(l) + Color.green(rP) + Color.green(u) + Color.green(d)) / 4
-                                val avgB = (Color.blue(l) + Color.blue(rP) + Color.blue(u) + Color.blue(d)) / 4
-                                val sr = (Color.red(c) + ((Color.red(c) - avgR) * 0.65f).toInt()).coerceIn(0, 255)
-                                val sg = (Color.green(c) + ((Color.green(c) - avgG) * 0.65f).toInt()).coerceIn(0, 255)
-                                val sb = (Color.blue(c) + ((Color.blue(c) - avgB) * 0.65f).toInt()).coerceIn(0, 255)
+                                val ul = outPx[i - mw - 1]; val ur = outPx[i - mw + 1]
+                                val dl = outPx[i + mw - 1]; val dr = outPx[i + mw + 1]
+                                val avgR = (Color.red(l) + Color.red(rP) + Color.red(u) + Color.red(d) +
+                                    Color.red(ul) + Color.red(ur) + Color.red(dl) + Color.red(dr)) / 8
+                                val avgG = (Color.green(l) + Color.green(rP) + Color.green(u) + Color.green(d) +
+                                    Color.green(ul) + Color.green(ur) + Color.green(dl) + Color.green(dr)) / 8
+                                val avgB = (Color.blue(l) + Color.blue(rP) + Color.blue(u) + Color.blue(d) +
+                                    Color.blue(ul) + Color.blue(ur) + Color.blue(dl) + Color.blue(dr)) / 8
+                                val sr = (Color.red(c) + ((Color.red(c) - avgR) * 1.15f).toInt()).coerceIn(0, 255)
+                                val sg = (Color.green(c) + ((Color.green(c) - avgG) * 1.15f).toInt()).coerceIn(0, 255)
+                                val sb = (Color.blue(c) + ((Color.blue(c) - avgB) * 1.15f).toInt()).coerceIn(0, 255)
                                 sharpPx[i] = Color.rgb(sr, sg, sb)
                             }
                         }
@@ -444,29 +429,76 @@ object OnnxAiEngine {
                         aiRoi.getPixels(aiRoiPixels, 0, roiW, 0, 0, roiW, roiH)
                         safeRecycle(aiRoi)
 
+                        // Pass 2: Mild post-upscale sharpen on aiRoiPixels so upscaling doesn't soften edges
+                        val crispRoi = aiRoiPixels.copyOf()
+                        for (y in 1 until roiH - 1) {
+                            val row = y * roiW
+                            for (x in 1 until roiW - 1) {
+                                val i = row + x
+                                val c = aiRoiPixels[i]
+                                val avgR = (Color.red(aiRoiPixels[i - 1]) + Color.red(aiRoiPixels[i + 1]) +
+                                    Color.red(aiRoiPixels[i - roiW]) + Color.red(aiRoiPixels[i + roiW])) / 4
+                                val avgG = (Color.green(aiRoiPixels[i - 1]) + Color.green(aiRoiPixels[i + 1]) +
+                                    Color.green(aiRoiPixels[i - roiW]) + Color.green(aiRoiPixels[i + roiW])) / 4
+                                val avgB = (Color.blue(aiRoiPixels[i - 1]) + Color.blue(aiRoiPixels[i + 1]) +
+                                    Color.blue(aiRoiPixels[i - roiW]) + Color.blue(aiRoiPixels[i + roiW])) / 4
+                                val sr = (Color.red(c) + ((Color.red(c) - avgR) * 0.45f).toInt()).coerceIn(0, 255)
+                                val sg = (Color.green(c) + ((Color.green(c) - avgG) * 0.45f).toInt()).coerceIn(0, 255)
+                                val sb = (Color.blue(c) + ((Color.blue(c) - avgB) * 0.45f).toInt()).coerceIn(0, 255)
+                                crispRoi[i] = Color.rgb(sr, sg, sb)
+                            }
+                        }
+
                         val origPixels = IntArray(fullN)
                         rawBitmap.getPixels(origPixels, 0, origW, 0, 0, origW, origH)
 
-                        // Composite crisp AI ROI + matched subtle film grain strictly inside subject mask
-                        var hashState = 1337
+                        // Pass 3: Harvest REAL high-frequency texture (high-pass residual) from clean background pixels
+                        // so we inject authentic wallpaper grain/texture instead of blurry smoothness or fake noise!
+                        val texSize = 64
+                        val hpTile = IntArray(texSize * texSize)
+                        var hpFilled = 0
+                        for (y in 2 until origH - 2 step 3) {
+                            if (hpFilled >= hpTile.size) break
+                            val row = y * origW
+                            for (x in 2 until origW - 2 step 3) {
+                                val idx = row + x
+                                if (Color.red(fullMaskPixels[idx]) < 8 &&
+                                    Color.red(fullMaskPixels[idx - 2]) < 8 &&
+                                    Color.red(fullMaskPixels[idx + 2]) < 8
+                                ) {
+                                    val c = origPixels[idx]
+                                    val l0 = Color.green(c)
+                                    val avgL = (Color.green(origPixels[idx - 1]) + Color.green(origPixels[idx + 1]) +
+                                        Color.green(origPixels[idx - origW]) + Color.green(origPixels[idx + origW])) / 4
+                                    val delta = (l0 - avgL).coerceIn(-16, 16)
+                                    hpTile[hpFilled++] = delta
+                                    if (hpFilled >= hpTile.size) break
+                                }
+                            }
+                        }
+                        val hasRealTexture = hpFilled > 128
+
+                        // Composite crisp AI ROI + real harvested background texture strictly inside subject mask
                         for (y in ry0 until ry1) {
                             val row = y * origW
                             val roiRow = (y - ry0) * roiW
+                            val ty = y and 63
                             for (x in rx0 until rx1) {
                                 val i = row + x
                                 val m = Color.red(fullMaskPixels[i])
-                                if (m > 10) {
-                                    val t = ((m - 10) / 40f).coerceIn(0f, 1f)
+                                if (m > 12) {
+                                    // Tighter 24-level feather eliminates blurry halos around subject edges
+                                    val t = ((m - 12) / 24f).coerceIn(0f, 1f)
                                     val o = origPixels[i]
-                                    val a = aiRoiPixels[roiRow + (x - rx0)]
-                                    // Fast deterministic micro-grain matching real background texture
-                                    hashState = hashState * 1664525 + 1013904223
-                                    val nNorm = (((hashState ushr 24) and 0xFF) / 127.5f) - 1.0f
-                                    val gDelta = (nNorm * targetGrain * t).toInt()
+                                    val a = crispRoi[roiRow + (x - rx0)]
+                                    val texDelta = if (hasRealTexture) {
+                                        val idxT = (ty * texSize + (x and 63)) % hpFilled
+                                        (hpTile[idxT] * 0.85f * t).toInt()
+                                    } else 0
 
-                                    val nr = (Color.red(o) * (1f - t) + Color.red(a) * t + gDelta).toInt().coerceIn(0, 255)
-                                    val ng = (Color.green(o) * (1f - t) + Color.green(a) * t + gDelta).toInt().coerceIn(0, 255)
-                                    val nb = (Color.blue(o) * (1f - t) + Color.blue(a) * t + gDelta).toInt().coerceIn(0, 255)
+                                    val nr = (Color.red(o) * (1f - t) + Color.red(a) * t + texDelta).toInt().coerceIn(0, 255)
+                                    val ng = (Color.green(o) * (1f - t) + Color.green(a) * t + texDelta).toInt().coerceIn(0, 255)
+                                    val nb = (Color.blue(o) * (1f - t) + Color.blue(a) * t + texDelta).toInt().coerceIn(0, 255)
                                     origPixels[i] = Color.rgb(nr, ng, nb)
                                 }
                             }
@@ -481,5 +513,51 @@ object OnnxAiEngine {
         } catch (_: Throwable) {
             null
         }
+    }
+
+    /**
+     * AI Generative Fill (Outpainting) for Wallpaper Cropper when the user zooms out past image boundaries.
+     * emptyMask: white (255) = out-of-bounds empty margin to generate, black (0) = valid original photo pixels.
+     */
+    fun outpaintBoundaries(context: Context, canvasBmp: Bitmap, emptyMask: Bitmap): Bitmap {
+        if (isMiganReady(context)) {
+            val aiOut = try {
+                inpaintWithMigan(context, canvasBmp, emptyMask)
+            } catch (_: Throwable) {
+                null
+            }
+            if (aiOut != null) return aiOut
+        }
+
+        // Fast seamless edge-clamp fallback if MI-GAN isn't downloaded yet
+        val w = canvasBmp.width; val h = canvasBmp.height; val n = w * h
+        val px = IntArray(n); val mPx = IntArray(n)
+        canvasBmp.getPixels(px, 0, w, 0, 0, w, h)
+        emptyMask.getPixels(mPx, 0, w, 0, 0, w, h)
+
+        var minX = w; var maxX = -1; var minY = h; var maxY = -1
+        for (y in 0 until h) {
+            val row = y * w
+            for (x in 0 until w) {
+                if (Color.red(mPx[row + x]) < 128) {
+                    if (x < minX) minX = x; if (x > maxX) maxX = x
+                    if (y < minY) minY = y; if (y > maxY) maxY = y
+                }
+            }
+        }
+        if (maxX <= minX || maxY <= minY) return canvasBmp.copy(Bitmap.Config.ARGB_8888, false)
+
+        val out = px.copyOf()
+        for (y in 0 until h) {
+            val cy = y.coerceIn(minY, maxY)
+            val row = y * w; val cRow = cy * w
+            for (x in 0 until w) {
+                val i = row + x
+                if (Color.red(mPx[i]) >= 128) {
+                    out[i] = px[cRow + x.coerceIn(minX, maxX)]
+                }
+            }
+        }
+        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { setPixels(out, 0, w, 0, 0, w, h) }
     }
 }

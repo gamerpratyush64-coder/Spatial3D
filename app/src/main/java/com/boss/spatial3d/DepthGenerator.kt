@@ -53,9 +53,26 @@ object DepthGenerator {
             File(context.filesDir, "bg_video.mp4").exists()
     }
 
+    suspend fun loadUprightBitmap(context: Context, uri: Uri, maxDim: Int = 2400): Bitmap =
+        withContext(Dispatchers.IO) {
+            loadScaledBitmap(context, uri, maxDim)
+        }
+
+    suspend fun processAndSaveFromFile(context: Context, imageFile: File, target: String = "lock"): Triple<Bitmap, Bitmap, Boolean> =
+        withContext(Dispatchers.IO) {
+            val opts = BitmapFactory.Options().apply { inScaled = false; inPreferredConfig = Bitmap.Config.ARGB_8888 }
+            val rawBitmap = BitmapFactory.decodeFile(imageFile.absolutePath, opts)
+                ?: throw IllegalStateException("Could not decode cropped wallpaper")
+            processAndSaveInternal(context, rawBitmap, target)
+        }
+
     suspend fun processAndSave(context: Context, uri: Uri, target: String = "lock"): Triple<Bitmap, Bitmap, Boolean> =
         withContext(Dispatchers.IO) {
             val rawBitmap = loadScaledBitmap(context, uri, maxDim = 2400)
+            processAndSaveInternal(context, rawBitmap, target)
+        }
+
+    private suspend fun processAndSaveInternal(context: Context, rawBitmap: Bitmap, target: String): Triple<Bitmap, Bitmap, Boolean> {
             val (maskBitmap, usedFallback) = generateCrispMaskSafe(context, rawBitmap)
             val bgBitmap = createInpaintedBackground(context, rawBitmap, maskBitmap)
 
@@ -90,8 +107,8 @@ object DepthGenerator {
             val previewMask = makePreviewCopy(maskBitmap)
             rawBitmap.recycle(); maskBitmap.recycle(); bgBitmap.recycle()
 
-            Triple(previewPhoto, previewMask, usedFallback)
-        }
+            return Triple(previewPhoto, previewMask, usedFallback)
+    }
 
     suspend fun saveCurrentAsThemePackage(context: Context): String =
         withContext(Dispatchers.IO) { saveCurrentAsThemePackageInternal(context) }
