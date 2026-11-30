@@ -43,8 +43,7 @@ data class CustomTextItem(
     val colorInt: Int = Color.WHITE,
     val rotX: Float = 0f,
     val rotY: Float = 0f,
-    val rotZ: Float = 0f,
-    val showOnHome: Boolean = false
+    val rotZ: Float = 0f
 )
 
 object CustomTextStore {
@@ -175,7 +174,8 @@ data class ClockConfig(
     val customTextBehind: Boolean = true,
     val rotX: Float = 0f,
     val rotY: Float = 0f,
-    val rotZ: Float = 0f
+    val rotZ: Float = 0f,
+    val showOnHome: Boolean = false
 ) {
     companion object {
         fun load(context: Context): ClockConfig {
