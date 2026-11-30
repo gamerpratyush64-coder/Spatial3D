@@ -501,123 +501,12 @@ class ClockStudioActivity : AppCompatActivity() {
     // Direct Keyboard Dialog opened when double-tapping / holding text on screen or tapping "+ Text"
 
     private fun showHideOsClockDialog() {
-        val brand = (android.os.Build.MANUFACTURER ?: "Android").trim()
-        val lower = brand.lowercase()
-
-        val guide = when {
-            lower.contains("samsung") -> """
-                Detected: Samsung (One UI)
-
-                Method 1 (Cleanest — No Shadow):
-                1. Install Good Lock → ClockFace from Galaxy Store.
-                2. Open ClockFace → Lock screen → Create your own (+).
-                3. Delete the default clock, add Text with a single space (" "), save & Apply.
-
-                Method 2 (Fastest — One UI 7/8+):
-                1. Long-press Lock screen → tap Clock → Color Wheel.
-                2. Slide Opacity to 0% and shrink clock to smallest size.
-            """.trimIndent()
-            lower.contains("xiaomi") || lower.contains("redmi") || lower.contains("poco") -> """
-                Detected: $brand (HyperOS / MIUI)
-
-                1. Open Themes app → search "Invisible Clock" or "Blank Lockscreen" and apply to Lock style.
-                2. Or long-press Lock screen → Customize → pick minimal clock and set opacity/size to minimum.
-                3. On custom ROMs (AxionOS / AOSP): Settings → Lock screen → disable default clock or use Minimal style.
-            """.trimIndent()
-            lower.contains("vivo") || lower.contains("iqoo") -> """
-                Detected: $brand (FuntouchOS / OriginOS)
-
-                1. Open Settings → Lock screen & wallpaper → Lock screen settings → Lock screen style.
-                2. Pick the smallest/cleanest clock style, or long-press the lock screen to shrink/fade the clock.
-                3. If FuntouchOS doesn't allow hiding the clock completely, tap "Use OS Clock Instead" below so your Spatial3D 3D wallpaper & Custom Text work with zero clock overlap!
-            """.trimIndent()
-            lower.contains("oneplus") || lower.contains("oppo") || lower.contains("realme") -> """
-                Detected: $brand (OxygenOS / ColorOS / Realme UI)
-
-                1. Settings → Wallpapers & style → Flux themes / Lock screen clock.
-                2. Pick the smallest clock or set clock color transparency to minimum.
-                3. Or tap "Use OS Clock Instead" below to keep the native Flux clock with Spatial3D's 3D depth wallpaper.
-            """.trimIndent()
-            else -> """
-                Detected: $brand (Android)
-
-                Android restricts third-party apps from removing the system lockscreen clock directly.
-                1. Tap "Open Lock Settings" below to hide or minimize the clock in your ROM/OS settings.
-                2. Or tap "Use OS Clock Instead" to hide Spatial3D's clock so only your clean OS clock shows over the 3D wallpaper.
-            """.trimIndent()
+        AppThemeConfig.showRemoveOsClockDialog(this) {
+            config = config.copy(enabled = false)
+            switchEnable.isChecked = false
+            updatePreview()
+            Toast.makeText(this, "Spatial3D clock hidden — no overlap with OS clock!", Toast.LENGTH_LONG).show()
         }
-
-        val adbCmd = "adb shell settings put secure lock_screen_show_notifications 0"
-
-        val pal = AppThemeConfig.getPalette(this)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(14), dp(20), dp(8))
-        }
-        root.addView(TextView(this).apply {
-            text = guide
-            textSize = 12f
-            setTextColor(Color.parseColor("#E6E1E5"))
-            setLineSpacing(3f, 1.15f)
-            setPadding(0, 0, 0, dp(12))
-        })
-
-        val btnForceRoot = MaterialButton(this).apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46)).apply { bottomMargin = dp(8) }
-            text = "⚡ Force Remove OS Clock (Root / su)"
-            textSize = 12f; cornerRadius = dp(13)
-            backgroundTintList = ColorStateList.valueOf(pal.accent)
-            setTextColor(pal.onAccent)
-            setOnClickListener {
-                val (ok, msg) = AppThemeConfig.runForceOsClockRoot(hide = true)
-                Toast.makeText(this@ClockStudioActivity, msg, Toast.LENGTH_LONG).show()
-            }
-        }
-        val btnRestoreRoot = MaterialButton(this).apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42)).apply { bottomMargin = dp(8) }
-            text = "↩ Restore Default OS Clock (Root)"
-            textSize = 11.5f; cornerRadius = dp(13)
-            backgroundTintList = ColorStateList.valueOf(Color.parseColor("#2B2930"))
-            setTextColor(Color.parseColor("#E6E1E5"))
-            setOnClickListener {
-                val (_, msg) = AppThemeConfig.runForceOsClockRoot(hide = false)
-                Toast.makeText(this@ClockStudioActivity, msg, Toast.LENGTH_LONG).show()
-            }
-        }
-        val btnCopyAdb = MaterialButton(this).apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42))
-            text = "📋 Copy Non-Root ADB / Shizuku Command"
-            textSize = 11.5f; cornerRadius = dp(13)
-            backgroundTintList = ColorStateList.valueOf(pal.container)
-            setTextColor(pal.onContainer)
-            setOnClickListener {
-                val cb = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                cb.setPrimaryClip(android.content.ClipData.newPlainText("ADB Hide Clock", AppThemeConfig.getAdbForceHideCommand()))
-                Toast.makeText(this@ClockStudioActivity, "ADB command copied! Run via PC ADB or Shizuku.", Toast.LENGTH_LONG).show()
-            }
-        }
-        root.addView(btnForceRoot)
-        root.addView(btnRestoreRoot)
-        root.addView(btnCopyAdb)
-
-        AlertDialog.Builder(this)
-            .setTitle("Force Disable Default OS Clock")
-            .setView(root)
-            .setPositiveButton("Open Lock Settings") { _, _ ->
-                try {
-                    startActivity(android.content.Intent(android.provider.Settings.ACTION_DISPLAY_SETTINGS))
-                } catch (_: Exception) {
-                    try { startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS)) } catch (_: Exception) {}
-                }
-            }
-            .setNeutralButton("Use OS Clock Instead") { _, _ ->
-                config = config.copy(enabled = false)
-                switchEnable.isChecked = false
-                updatePreview()
-                Toast.makeText(this, "Spatial3D clock hidden — no overlap with OS clock!", Toast.LENGTH_LONG).show()
-            }
-            .setNegativeButton("Close", null)
-            .show()
     }
 
     private fun showDirectKeyboardDialog(existing: CustomTextItem?) {

@@ -474,7 +474,7 @@ object DepthGenerator {
     // 3) If offline or non-GMS, runs on-device Border-Contrast Saliency Segmentation (never a dumb green oval!)
     private suspend fun generateCrispMaskSafe(context: Context, bitmap: Bitmap): Pair<Bitmap, Boolean> {
         // Priority 1: BRIA RMBG-1.4 Pro Neural AI (same model behind top online background removers)
-        if (OnnxAiEngine.isRmbgReady(context)) {
+        if (OnnxAiEngine.isRmbgActive(context)) {
             val rmbgMask = OnnxAiEngine.segmentWithRmbg(context, bitmap)
             if (rmbgMask != null) {
                 return Pair(rmbgMask, false)
@@ -715,7 +715,7 @@ object DepthGenerator {
 
     private fun createInpaintedBackground(context: Context, rawBitmap: Bitmap, maskBitmap: Bitmap): Bitmap {
         // Priority 1: MI-GAN Generative Neural AI Magic Eraser (Picsart AI Research ONNX)
-        if (OnnxAiEngine.isMiganReady(context)) {
+        if (OnnxAiEngine.isMiganActive(context)) {
             val aiBg = try {
                 OnnxAiEngine.inpaintWithMigan(context, rawBitmap, maskBitmap)
             } catch (_: Throwable) {

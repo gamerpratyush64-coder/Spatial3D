@@ -50,6 +50,35 @@ object OnnxAiEngine {
         return f.exists() && f.length() > 10_000_000L
     }
 
+    fun isRmbgEnabled(context: Context): Boolean =
+        context.getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
+            .getBoolean("ai_rmbg_enabled", true)
+
+    fun setRmbgEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
+            .edit().putBoolean("ai_rmbg_enabled", enabled).apply()
+        if (!enabled) {
+            try { rmbgSession?.close() } catch (_: Throwable) {}
+            rmbgSession = null
+        }
+    }
+
+    fun isMiganEnabled(context: Context): Boolean =
+        context.getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
+            .getBoolean("ai_migan_enabled", true)
+
+    fun setMiganEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
+            .edit().putBoolean("ai_migan_enabled", enabled).apply()
+        if (!enabled) {
+            try { miganSession?.close() } catch (_: Throwable) {}
+            miganSession = null
+        }
+    }
+
+    fun isRmbgActive(context: Context): Boolean = isRmbgReady(context) && isRmbgEnabled(context)
+    fun isMiganActive(context: Context): Boolean = isMiganReady(context) && isMiganEnabled(context)
+
     @Synchronized
     fun releaseSessions() {
         try { rmbgSession?.close() } catch (_: Throwable) {}
@@ -195,6 +224,7 @@ object OnnxAiEngine {
      * Matches online background-removal websites on white-on-white cars, hair, artwork, and fine edges.
      */
     fun segmentWithRmbg(context: Context, bitmap: Bitmap): Bitmap? {
+        if (!isRmbgActive(context)) return null
         val session = getOrCreateRmbgSession(context) ?: return null
         val env = OrtEnvironment.getEnvironment()
         val sz = 1024
@@ -402,6 +432,7 @@ object OnnxAiEngine {
      * 4) Tighter 24-level mask feather for razor-sharp subject edges with zero blurry halo.
      */
     fun inpaintWithMigan(context: Context, rawBitmap: Bitmap, maskBitmap: Bitmap): Bitmap? {
+        if (!isMiganActive(context)) return null
         val session = getOrCreateMiganSession(context) ?: return null
         val env = OrtEnvironment.getEnvironment()
 
@@ -652,7 +683,7 @@ object OnnxAiEngine {
      * emptyMask: white (255) = out-of-bounds empty margin to generate, black (0) = valid original photo pixels.
      */
     fun outpaintBoundaries(context: Context, canvasBmp: Bitmap, emptyMask: Bitmap): Bitmap {
-        if (isMiganReady(context)) {
+        if (isMiganActive(context)) {
             val aiOut = try {
                 inpaintWithMigan(context, canvasBmp, emptyMask)
             } catch (_: Throwable) {

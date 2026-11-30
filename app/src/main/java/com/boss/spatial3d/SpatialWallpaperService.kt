@@ -36,7 +36,10 @@ class SpatialWallpaperService : WallpaperService() {
 
         private val rotationMatrix = FloatArray(9)
         private val orientation = FloatArray(3)
-        private var hasBaseline = false
+        private var usingAccelFallback = false
+        private val accelG = FloatArray(3)
+        private var hasAccelInit = false
+        private var hasBaseline = false; hasAccelInit = false
         private var basePitch = 0f; private var baseRoll = 0f
         private var smoothX = 0f; private var smoothY = 0f
         private var lastRenderedX = 0f; private var lastRenderedY = 0f
@@ -175,6 +178,10 @@ class SpatialWallpaperService : WallpaperService() {
             powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
             rotationSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
                 ?: sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+                ?: sensorManager.getDefaultSensor(Sensor.TYPE_GRAVITY)
+                ?: sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+            usingAccelFallback = rotationSensor?.type == Sensor.TYPE_ACCELEROMETER ||
+                rotationSensor?.type == Sensor.TYPE_GRAVITY
 
             val lockedNow = isPreview || keyguardManager.isKeyguardLocked
             renderer.targetTransition = if (lockedNow) 0f else 1f
@@ -279,7 +286,7 @@ class SpatialWallpaperService : WallpaperService() {
                     }
                 }
 
-                hasBaseline = false
+                hasBaseline = false; hasAccelInit = false
                 if (gyroEnabled) {
                     rotationSensor?.let { sensorManager.registerListener(this, it, if (snappyGyro) 10_000 else SensorManager.SENSOR_DELAY_GAME) }
                 } else {
@@ -323,9 +330,29 @@ class SpatialWallpaperService : WallpaperService() {
                 triggerImmediateUnlockTransition()
             }
 
-            SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
-            SensorManager.getOrientation(rotationMatrix, orientation)
-            val pitch = orientation[1]; val roll = orientation[2]
+            val pitch: Float
+            val roll: Float
+            if (usingAccelFallback || event.sensor.type == Sensor.TYPE_ACCELEROMETER || event.sensor.type == Sensor.TYPE_GRAVITY) {
+                val ax = event.values[0]
+                val ay = event.values[1]
+                val az = event.values[2]
+                if (!hasAccelInit) {
+                    accelG[0] = ax; accelG[1] = ay; accelG[2] = az
+                    hasAccelInit = true
+                } else {
+                    val gAlpha = if (snappyGyro) 0.24f else 0.14f
+                    accelG[0] += (ax - accelG[0]) * gAlpha
+                    accelG[1] += (ay - accelG[1]) * gAlpha
+                    accelG[2] += (az - accelG[2]) * gAlpha
+                }
+                pitch = kotlin.math.atan2(accelG[1].toDouble(), accelG[2].toDouble()).toFloat()
+                roll = kotlin.math.atan2(-accelG[0].toDouble(), kotlin.math.hypot(accelG[1].toDouble(), accelG[2].toDouble())).toFloat()
+            } else {
+                SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
+                SensorManager.getOrientation(rotationMatrix, orientation)
+                pitch = orientation[1]
+                roll = orientation[2]
+            }
             if (!hasBaseline) { basePitch = pitch; baseRoll = roll; hasBaseline = true }
             basePitch += (pitch - basePitch) * 0.008f
             baseRoll += (roll - baseRoll) * 0.008f

@@ -9,7 +9,12 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.SeekBar
+import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
+import com.google.android.material.card.MaterialCardView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.switchmaterial.SwitchMaterial
 
@@ -172,6 +177,179 @@ object AppThemeConfig {
         } catch (_: Exception) {
             Pair(false, "Device is not rooted (no su binary). Use the ADB command or OEM guide below.")
         }
+    }
+
+
+    /**
+     * Clean, structured, card-based list of all ways to remove the native OS lockscreen clock
+     * (device-specific steps, System Settings, Non-Root ADB/Shizuku, Root su force-hide/restore, and Zero-Overlap mode).
+     */
+    fun showRemoveOsClockDialog(
+        activity: Activity,
+        onUseOsClockInstead: (() -> Unit)? = null
+    ) {
+        val density = activity.resources.displayMetrics.density
+        fun dp(v: Int): Int = (v * density).toInt()
+
+        val pal = getPalette(activity)
+        val brand = (android.os.Build.MANUFACTURER ?: "Android").trim()
+        val model = (android.os.Build.MODEL ?: "").trim()
+        val lower = brand.lowercase()
+
+        val oemSteps = when {
+            lower.contains("samsung") -> listOf(
+                "1. One UI (Full — S / A3x+ / Flagships)" to
+                    "Install Good Lock → ClockFace from Galaxy Store → Lock screen → Create (+) → delete clock → add single space (\" \") → Apply.",
+                "2. One UI Core (Galaxy A10s / A0x / M-series)" to
+                    "One UI Core blocks official Good Lock. Go to Settings → Lock screen → Clock style → pick the smallest/cleanest style, or try Fine Lock (Play Store) + ClockFace APK if supported, or use Zero-Overlap Mode below.",
+                "3. One UI 7 / 8+ Quick Opacity" to
+                    "Long-press Lock screen → tap Clock → Color Wheel → drag Opacity to 0% and shrink size."
+            )
+            lower.contains("xiaomi") || lower.contains("redmi") || lower.contains("poco") -> listOf(
+                "1. MIUI / HyperOS Themes App" to
+                    "Open Themes → search \"Invisible Clock\" or \"Blank Lockscreen\" → apply to Lock style only.",
+                "2. Lockscreen Customize" to
+                    "Long-press Lock screen → Customize → pick minimal clock and reduce opacity/size.",
+                "3. Custom ROMs (AxionOS / AOSP)" to
+                    "Settings → Lock screen → disable default clock or enable Minimal / Clean clock."
+            )
+            lower.contains("vivo") || lower.contains("iqoo") -> listOf(
+                "1. FuntouchOS / OriginOS Style" to
+                    "Settings → Lock screen & wallpaper → Lock screen settings → Lock screen style → pick smallest clock.",
+                "2. Zero-Overlap Recommended" to
+                    "FuntouchOS restricts hiding the system clock fully. Tap \"Use OS Clock Instead\" below for clean 3D depth with zero double-clock."
+            )
+            lower.contains("oneplus") || lower.contains("oppo") || lower.contains("realme") -> listOf(
+                "1. OxygenOS / ColorOS / Realme UI" to
+                    "Settings → Wallpapers & style → Flux themes / Lock screen clock → choose minimal style or lowest transparency.",
+                "2. Zero-Overlap Mode" to
+                    "Keep native Flux clock while running Spatial3D's 3D depth wallpaper & custom texts."
+            )
+            else -> listOf(
+                "1. System Lockscreen Settings" to
+                    "Open Display / Lock screen settings below to minimize or disable the default ROM clock.",
+                "2. Zero-Overlap Mode" to
+                    "Android blocks non-root apps from removing SystemUI clocks directly. Use ADB/Root below or tap \"Use OS Clock Instead\"."
+            )
+        }
+
+        val root = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(14), dp(18), dp(12))
+        }
+
+        root.addView(TextView(activity).apply {
+            text = "Device: $brand $model"
+            textSize = 12f
+            setTextColor(pal.accent)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding(dp(2), 0, 0, dp(10))
+        })
+
+        fun addInfoCard(title: String, body: String) {
+            val card = MaterialCardView(activity).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(10) }
+                radius = dp(13).toFloat()
+                setCardBackgroundColor(Color.parseColor("#1D1E25"))
+                strokeWidth = dp(1)
+                strokeColor = Color.parseColor("#2E303B")
+                cardElevation = 0f
+            }
+            val inner = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+            }
+            inner.addView(TextView(activity).apply {
+                text = title
+                textSize = 12.5f
+                setTextColor(Color.WHITE)
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setPadding(0, 0, 0, dp(4))
+            })
+            inner.addView(TextView(activity).apply {
+                text = body
+                textSize = 11.5f
+                setTextColor(Color.parseColor("#CAC4D0"))
+                setLineSpacing(3f, 1.15f)
+            })
+            card.addView(inner)
+            root.addView(card)
+        }
+
+        oemSteps.forEach { (t, b) -> addInfoCard(t, b) }
+
+        addInfoCard(
+            "Non-Root ADB / Shizuku Method",
+            "Works without root on AOSP & supported ROMs by toggling secure clock flags (lockscreen_clock_enabled=0, lock_screen_show_clock=0)."
+        )
+
+        val btnOpenSettings = MaterialButton(activity).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply { bottomMargin = dp(8) }
+            text = "Open System Lock Settings"
+            textSize = 12f; cornerRadius = dp(12)
+            backgroundTintList = ColorStateList.valueOf(Color.parseColor("#2B2930"))
+            setTextColor(Color.parseColor("#E6E1E5"))
+            setOnClickListener {
+                try {
+                    activity.startActivity(android.content.Intent(android.provider.Settings.ACTION_DISPLAY_SETTINGS))
+                } catch (_: Exception) {
+                    try { activity.startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS)) } catch (_: Exception) {}
+                }
+            }
+        }
+        val btnCopyAdb = MaterialButton(activity).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply { bottomMargin = dp(8) }
+            text = "Copy ADB / Shizuku Command"
+            textSize = 12f; cornerRadius = dp(12)
+            backgroundTintList = ColorStateList.valueOf(pal.container)
+            setTextColor(pal.onContainer)
+            setOnClickListener {
+                val cb = activity.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cb.setPrimaryClip(android.content.ClipData.newPlainText("ADB Hide Clock", getAdbForceHideCommand()))
+                Toast.makeText(activity, "ADB command copied! Run via PC ADB or Shizuku.", Toast.LENGTH_LONG).show()
+            }
+        }
+        val btnForceRoot = MaterialButton(activity).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply { bottomMargin = dp(8) }
+            text = "Force Remove OS Clock (Root / su)"
+            textSize = 12f; cornerRadius = dp(12)
+            backgroundTintList = ColorStateList.valueOf(pal.accent)
+            setTextColor(pal.onAccent)
+            setOnClickListener {
+                val (_, msg) = runForceOsClockRoot(hide = true)
+                Toast.makeText(activity, msg, Toast.LENGTH_LONG).show()
+            }
+        }
+        val btnRestoreRoot = MaterialButton(activity).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42)).apply { bottomMargin = dp(4) }
+            text = "Restore Default OS Clock (Root)"
+            textSize = 11.5f; cornerRadius = dp(12)
+            backgroundTintList = ColorStateList.valueOf(Color.parseColor("#2B2930"))
+            setTextColor(Color.parseColor("#CAC4D0"))
+            setOnClickListener {
+                val (_, msg) = runForceOsClockRoot(hide = false)
+                Toast.makeText(activity, msg, Toast.LENGTH_LONG).show()
+            }
+        }
+
+        root.addView(btnOpenSettings)
+        root.addView(btnCopyAdb)
+        root.addView(btnForceRoot)
+        root.addView(btnRestoreRoot)
+
+        val scroll = ScrollView(activity).apply { addView(root) }
+        val builder = AlertDialog.Builder(activity)
+            .setTitle("Remove Native OS Clock")
+            .setView(scroll)
+            .setNegativeButton("Close", null)
+
+        if (onUseOsClockInstead != null) {
+            builder.setNeutralButton("Use OS Clock Instead") { _, _ -> onUseOsClockInstead() }
+        }
+        builder.show()
     }
 
     fun getAdbForceHideCommand(): String =

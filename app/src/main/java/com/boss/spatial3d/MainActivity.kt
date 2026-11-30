@@ -287,11 +287,17 @@ class MainActivity : AppCompatActivity() {
 
         val infoText = TextView(this).apply {
             text = """
-                Spatial3D • Version 4.7.1
+                Spatial3D • Version 4.8
                 Developer: Pratyush Waghmare (Boss)
                 Engine: OpenGL ES 2.0 + ONNX Neural AI (RMBG-1.4 & MI-GAN)
 
-                ━━ v4.7.1 (Current) ━━
+                ━━ v4.8 (Current) ━━
+                • Fixed 3D tilt parallax on phones without a hardware gyroscope (such as Samsung Galaxy A10s) by adding an automatic Gravity/Accelerometer tilt fallback with low-pass smoothing
+                • Redesigned Pro AI Modules manager into a spaced, clutter-free squircle card UI with individual ON/OFF toggle switches for RMBG-1.4 and MI-GAN
+                • Added a safety confirmation dialog before deleting downloaded AI models (~72 MB)
+                • Upgraded Remove Native OS Clock in both Settings and Clock Studio to a structured, card-based list of all removal methods (including Samsung One UI Core / A10s, Good Lock, ADB/Shizuku, Root, and Zero-Overlap mode)
+
+                ━━ v4.7.1 ━━
                 • Fixed RMBG-1.4 selecting unnecessary background pixels (smoke speckles, floating wall text, and thin paint drips) using a stricter 0.38–0.72 confidence curve, morphological opening, and connected-component island filtering
 
                 ━━ v4.7 ━━
@@ -466,84 +472,220 @@ class MainActivity : AppCompatActivity() {
 
 
     private fun showAiModelsDialog() {
+        val pal = AppThemeConfig.getPalette(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(14), dp(20), dp(10))
+            setPadding(dp(18), dp(14), dp(18), dp(12))
         }
 
-        val tvStatus = TextView(this).apply {
-            textSize = 12.5f
-            setTextColor(Color.parseColor("#E6E1E5"))
-            setLineSpacing(4f, 1.15f)
+        root.addView(TextView(this).apply {
+            text = "Toggle each neural module ON or OFF anytime without deleting your downloaded files."
+            textSize = 12f
+            setTextColor(Color.parseColor("#A0ABC0"))
+            setLineSpacing(3f, 1.15f)
+            setPadding(dp(2), 0, dp(2), dp(12))
+        })
+
+        // Helper to build a clean, spaced OOS 17 squircle card per AI model
+        fun buildModelCard(
+            title: String,
+            sizeLabel: String,
+            subtitle: String,
+            onToggle: (Boolean) -> Unit
+        ): Triple<MaterialCardView, TextView, SwitchMaterial> {
+            val card = MaterialCardView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(12) }
+                radius = dp(14).toFloat()
+                setCardBackgroundColor(Color.parseColor("#1D1E25"))
+                strokeWidth = dp(1)
+                strokeColor = Color.parseColor("#2E303B")
+                cardElevation = 0f
+            }
+            val inner = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+            }
+            val topRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+            }
+            val titleCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            titleCol.addView(TextView(this).apply {
+                text = title
+                textSize = 13.5f
+                setTextColor(Color.WHITE)
+                setTypeface(null, android.graphics.Typeface.BOLD)
+            })
+            val tvBadge = TextView(this).apply {
+                text = "$sizeLabel • Checking..."
+                textSize = 11f
+                setPadding(0, dp(2), 0, 0)
+            }
+            titleCol.addView(tvBadge)
+
+            val sw = SwitchMaterial(this).apply {
+                val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+                thumbTintList = ColorStateList(states, intArrayOf(pal.accent, Color.parseColor("#938F99")))
+                trackTintList = ColorStateList(states, intArrayOf(pal.container, Color.parseColor("#35343C")))
+                setOnCheckedChangeListener { _, checked -> onToggle(checked) }
+            }
+
+            topRow.addView(titleCol)
+            topRow.addView(sw)
+            inner.addView(topRow)
+
+            inner.addView(TextView(this).apply {
+                text = subtitle
+                textSize = 11.5f
+                setTextColor(Color.parseColor("#CAC4D0"))
+                setLineSpacing(2f, 1.15f)
+                setPadding(0, dp(6), 0, 0)
+            })
+            card.addView(inner)
+            return Triple(card, tvBadge, sw)
         }
+
+        val (rmbgCard, tvRmbgBadge, swRmbg) = buildModelCard(
+            title = "RMBG-1.4 Auto-Cutout",
+            sizeLabel = "44 MB",
+            subtitle = "Studio-grade neural subject segmentation for cars, hair, and AI Magic Circle."
+        ) { checked ->
+            OnnxAiEngine.setRmbgEnabled(this, checked)
+        }
+
+        val (miganCard, tvMiganBadge, swMigan) = buildModelCard(
+            title = "MI-GAN Magic Eraser",
+            sizeLabel = "28 MB",
+            subtitle = "Generative neural background reconstruction & crop boundary outpainting."
+        ) { checked ->
+            OnnxAiEngine.setMiganEnabled(this, checked)
+        }
+
         val progBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(10)).apply {
-                topMargin = dp(12); bottomMargin = dp(6)
+                topMargin = dp(4); bottomMargin = dp(6)
             }
             max = 100
+            progressTintList = ColorStateList.valueOf(pal.accent)
             visibility = View.GONE
         }
         val tvProg = TextView(this).apply {
             textSize = 11.5f
-            setTextColor(Color.parseColor("#D0BCFF"))
+            setTextColor(pal.accent)
+            setPadding(dp(2), 0, 0, dp(8))
             visibility = View.GONE
         }
 
         val btnDownloadAll = MaterialButton(this).apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46)).apply { topMargin = dp(10) }
-            text = "⬇ Download Pro AI Pack (~72 MB)"
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46)).apply {
+                topMargin = dp(4); bottomMargin = dp(10)
+            }
+            text = "Download Pro AI Pack (~72 MB)"
             textSize = 12.5f
             cornerRadius = dp(13)
-            backgroundTintList = ColorStateList.valueOf(Color.parseColor("#D0BCFF"))
-            setTextColor(Color.parseColor("#381E72"))
+            backgroundTintList = ColorStateList.valueOf(pal.accent)
+            setTextColor(pal.onAccent)
         }
 
         val btnReprocess = MaterialButton(this).apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(8) }
-            text = "✨ Re-Run Pro AI on Current Wallpapers"
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply {
+                bottomMargin = dp(10)
+            }
+            text = "Re-Run AI on Current Wallpapers"
             textSize = 12f
             cornerRadius = dp(13)
             backgroundTintList = ColorStateList.valueOf(Color.parseColor("#2B2930"))
             setTextColor(Color.parseColor("#E6E1E5"))
         }
 
+        val btnDeleteModels = MaterialButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42))
+            text = "Delete Downloaded AI Models"
+            textSize = 12f
+            cornerRadius = dp(13)
+            backgroundTintList = ColorStateList.valueOf(Color.parseColor("#3B1D22"))
+            setTextColor(Color.parseColor("#FFB4AB"))
+        }
+
         fun refreshStatus() {
-            val r = OnnxAiEngine.isRmbgReady(this)
-            val m = OnnxAiEngine.isMiganReady(this)
-            tvStatus.text = """
-                On-Device Neural AI Engine (100% Offline After Download):
+            val rReady = OnnxAiEngine.isRmbgReady(this)
+            val mReady = OnnxAiEngine.isMiganReady(this)
+            val rOn = OnnxAiEngine.isRmbgEnabled(this)
+            val mOn = OnnxAiEngine.isMiganEnabled(this)
 
-                • BRIA RMBG-1.4 Auto-Cutout (44 MB): ${if (r) "INSTALLED ✓" else "Not Downloaded"}
-                  Web-grade segmentation for cars, hair, white-on-white & AI Magic Circle.
+            tvRmbgBadge.text = when {
+                rReady && rOn -> "44 MB • Installed • Active"
+                rReady -> "44 MB • Installed • Paused (OFF)"
+                else -> "44 MB • Not Downloaded"
+            }
+            tvRmbgBadge.setTextColor(Color.parseColor(if (rReady && rOn) "#6EE7B7" else if (rReady) "#FCD34D" else "#9CA3AF"))
+            swRmbg.isEnabled = rReady
+            swRmbg.isChecked = rReady && rOn
 
-                • MI-GAN AI Magic Eraser (28 MB): ${if (m) "INSTALLED ✓" else "Not Downloaded"}
-                  Generative neural inpainting behind 3D subjects (zero blur).
-            """.trimIndent()
-            btnDownloadAll.text = if (r && m) "✓ All Pro AI Models Installed" else "⬇ Download Pro AI Pack (~72 MB)"
-            btnDownloadAll.isEnabled = !(r && m)
-            btnReprocess.isEnabled = (r || m) && DepthGenerator.hasAnyWallpaper(this)
+            tvMiganBadge.text = when {
+                mReady && mOn -> "28 MB • Installed • Active"
+                mReady -> "28 MB • Installed • Paused (OFF)"
+                else -> "28 MB • Not Downloaded"
+            }
+            tvMiganBadge.setTextColor(Color.parseColor(if (mReady && mOn) "#6EE7B7" else if (mReady) "#FCD34D" else "#9CA3AF"))
+            swMigan.isEnabled = mReady
+            swMigan.isChecked = mReady && mOn
+
+            btnDownloadAll.text = if (rReady && mReady) "All Pro AI Models Installed ✓" else "Download Pro AI Pack (~72 MB)"
+            btnDownloadAll.isEnabled = !(rReady && mReady)
+            btnReprocess.isEnabled = (rReady || mReady) && DepthGenerator.hasAnyWallpaper(this)
+            btnDeleteModels.visibility = if (rReady || mReady) View.VISIBLE else View.GONE
+        }
+
+        // Update badge text immediately when user flips either switch
+        swRmbg.setOnCheckedChangeListener { _, checked ->
+            OnnxAiEngine.setRmbgEnabled(this, checked)
+            refreshStatus()
+        }
+        swMigan.setOnCheckedChangeListener { _, checked ->
+            OnnxAiEngine.setMiganEnabled(this, checked)
+            refreshStatus()
         }
 
         refreshStatus()
-        root.addView(tvStatus)
+        root.addView(rmbgCard)
+        root.addView(miganCard)
         root.addView(progBar)
         root.addView(tvProg)
         root.addView(btnDownloadAll)
         root.addView(btnReprocess)
+        root.addView(btnDeleteModels)
 
+        val scroll = ScrollView(this).apply { addView(root) }
         val dlg = AlertDialog.Builder(this)
-            .setTitle("Pro AI Models (ONNX)")
-            .setView(root)
-            .setNegativeButton("Close", null)
-            .setNeutralButton("Delete Models") { _, _ ->
-                OnnxAiEngine.deleteModels(this)
-                Toast.makeText(this, "AI models deleted (72 MB freed)", Toast.LENGTH_SHORT).show()
-            }
+            .setTitle("Pro AI Modules (ONNX)")
+            .setView(scroll)
+            .setNegativeButton("Done", null)
             .create()
+
+        btnDeleteModels.setOnClickListener {
+            AlertDialog.Builder(this)
+                .setTitle("Delete Pro AI Models?")
+                .setMessage("This will permanently remove the downloaded RMBG-1.4 and MI-GAN model files (~72 MB). You will need to download them again to use Pro AI.\n\nTip: You can also just toggle a module OFF above to keep it saved.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Delete") { _, _ ->
+                    OnnxAiEngine.deleteModels(this)
+                    refreshStatus()
+                    Toast.makeText(this, "AI models deleted (~72 MB freed)", Toast.LENGTH_SHORT).show()
+                }
+                .show()
+        }
 
         btnDownloadAll.setOnClickListener {
             btnDownloadAll.isEnabled = false
             btnReprocess.isEnabled = false
+            btnDeleteModels.isEnabled = false
             progBar.visibility = View.VISIBLE
             tvProg.visibility = View.VISIBLE
             lifecycleScope.launch {
@@ -556,6 +698,7 @@ class MainActivity : AppCompatActivity() {
                                 tvProg.text = "Downloading RMBG-1.4 Auto-Cutout: $pct%"
                             }
                         }
+                        OnnxAiEngine.setRmbgEnabled(this@MainActivity, true)
                     }
                     if (!OnnxAiEngine.isMiganReady(this@MainActivity)) {
                         tvProg.text = "Downloading MI-GAN AI Magic Eraser (28 MB)..."
@@ -565,14 +708,16 @@ class MainActivity : AppCompatActivity() {
                                 tvProg.text = "Downloading MI-GAN AI Magic Eraser: $pct%"
                             }
                         }
+                        OnnxAiEngine.setMiganEnabled(this@MainActivity, true)
                     }
-                    tvProg.text = "Pro AI Ready! Tap 'Re-Run Pro AI' or pick any photo."
+                    tvProg.text = "Pro AI Ready! Tap 'Re-Run AI' or pick any photo."
                     Toast.makeText(this@MainActivity, "RMBG-1.4 & MI-GAN AI Installed!", Toast.LENGTH_LONG).show()
                 } catch (e: Exception) {
                     tvProg.text = "Download failed: ${e.message}"
                     Toast.makeText(this@MainActivity, "Download error: ${e.message}", Toast.LENGTH_LONG).show()
                 } finally {
                     progBar.visibility = View.GONE
+                    btnDeleteModels.isEnabled = true
                     refreshStatus()
                 }
             }
@@ -587,7 +732,7 @@ class MainActivity : AppCompatActivity() {
                     DepthGenerator.reprocessCurrentWithAi(this@MainActivity, "lock")
                     DepthGenerator.reprocessCurrentWithAi(this@MainActivity, "home")
                     loadBothPreviews()
-                    Toast.makeText(this@MainActivity, "Re-processed with RMBG-1.4 + MI-GAN AI!", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, "Re-processed with active AI modules!", Toast.LENGTH_LONG).show()
                 } catch (e: Exception) {
                     Toast.makeText(this@MainActivity, "AI Error: ${e.message}", Toast.LENGTH_LONG).show()
                 } finally {
@@ -754,14 +899,13 @@ class MainActivity : AppCompatActivity() {
         })
 
         val btnForceClockQuick = MaterialButton(this).apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(10) }
-            text = "⚡ Force Remove Native OS Clock (Root / ADB)"
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(12) }
+            text = "Remove Native OS Clock (Options & Guide)"
             textSize = 12f; cornerRadius = dp(13)
             backgroundTintList = ColorStateList.valueOf(Color.parseColor("#2B2930"))
             setTextColor(Color.parseColor("#E6E1E5"))
             setOnClickListener {
-                val (ok, msg) = AppThemeConfig.runForceOsClockRoot(hide = true)
-                Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+                AppThemeConfig.showRemoveOsClockDialog(this@MainActivity)
             }
         }
         root.addView(btnForceClockQuick)
