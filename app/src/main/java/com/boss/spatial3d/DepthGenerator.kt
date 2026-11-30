@@ -232,7 +232,10 @@ object DepthGenerator {
 
             val prevP = makePreviewCopy(fullPhoto)
             val prevM = makePreviewCopy(fullMask)
-            fullPhoto.recycle(); fullMask.recycle(); newBg.recycle()
+            if (!fullPhoto.isRecycled) fullPhoto.recycle()
+            if (fullMask !== editedMask && !fullMask.isRecycled) fullMask.recycle()
+            if (newBg !== fullPhoto && !newBg.isRecycled) newBg.recycle()
+            OnnxAiEngine.releaseSessions()
             Pair(prevP, prevM)
         }
 
@@ -293,9 +296,15 @@ object DepthGenerator {
         val cw = x1 - x0; val ch = y1 - y0
         if (cw < 16 || ch < 16) return@withContext null
 
+        if (photo.isRecycled) return@withContext null
         val crop = Bitmap.createBitmap(photo, x0, y0, cw, ch)
-        val aiMask = OnnxAiEngine.segmentWithRmbg(context, crop) ?: runMlKitOnce(crop)
-        crop.recycle()
+        val aiMask = try {
+            OnnxAiEngine.segmentWithRmbg(context, crop) ?: runMlKitOnce(crop)
+        } catch (_: Throwable) {
+            null
+        } finally {
+            if (crop !== photo && !crop.isRecycled) crop.recycle()
+        }
         if (aiMask == null) return@withContext null
         Pair(aiMask, android.graphics.Rect(x0, y0, x1, y1))
     }
@@ -690,7 +699,11 @@ object DepthGenerator {
     private fun createInpaintedBackground(context: Context, rawBitmap: Bitmap, maskBitmap: Bitmap): Bitmap {
         // Priority 1: MI-GAN Generative Neural AI Magic Eraser (Picsart AI Research ONNX)
         if (OnnxAiEngine.isMiganReady(context)) {
-            val aiBg = OnnxAiEngine.inpaintWithMigan(context, rawBitmap, maskBitmap)
+            val aiBg = try {
+                OnnxAiEngine.inpaintWithMigan(context, rawBitmap, maskBitmap)
+            } catch (_: Throwable) {
+                null
+            }
             if (aiBg != null) return aiBg
         }
 

@@ -271,11 +271,16 @@ class MainActivity : AppCompatActivity() {
 
         val infoText = TextView(this).apply {
             text = """
-                Spatial3D • Version 4.6
+                Spatial3D • Version 4.6.1
                 Developer: Pratyush Waghmare (Boss)
                 Engine: OpenGL ES 2.0 + ONNX Neural AI (RMBG-1.4 & MI-GAN)
 
-                ━━ v4.6 (Current) ━━
+                ━━ v4.6.1 (Current) ━━
+                • Fixed "Save failed: cannot use a recycled source in createBitmap" crash when saving full-frame masks with MI-GAN AI
+                • Fixed Magic Mask AI crashes / OutOfMemory by making RMBG-1.4 & MI-GAN ONNX sessions mutually exclusive (never both in RAM at once), capping MI-GAN ROI to native 512px, and auto-releasing sessions on Save/exit
+                • Fixed Magic Circle recycling editor bitmap on large loops + fixed invisible unselected icons in Magic Mask
+
+                ━━ v4.6 ━━
                 • Added explicit Default font option (keeps each clock face's native font) + separate Condensed override in Clock Font Family
                 • Replaced chunky stacked import/OS-clock buttons with a sleek 1-row OOS 17 Quick Icon Strip (Upload Clock, Upload Font, OS Clock)
                 • Upgraded Clock Studio top bar, Alignment, Face Layout, Depth Layer, and Main Settings header to compact OOS 17 squircle icon buttons

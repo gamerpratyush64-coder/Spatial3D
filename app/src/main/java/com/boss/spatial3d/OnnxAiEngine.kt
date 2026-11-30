@@ -50,13 +50,26 @@ object OnnxAiEngine {
         return f.exists() && f.length() > 10_000_000L
     }
 
-    fun deleteModels(context: Context) {
-        try { rmbgSession?.close() } catch (_: Exception) {}
-        try { miganSession?.close() } catch (_: Exception) {}
+    @Synchronized
+    fun releaseSessions() {
+        try { rmbgSession?.close() } catch (_: Throwable) {}
+        try { miganSession?.close() } catch (_: Throwable) {}
         rmbgSession = null
         miganSession = null
+    }
+
+    fun deleteModels(context: Context) {
+        releaseSessions()
         rmbgFile(context).delete()
         miganFile(context).delete()
+    }
+
+    private fun safeRecycle(bmp: Bitmap?, vararg keep: Bitmap?) {
+        if (bmp == null || bmp.isRecycled) return
+        for (k in keep) {
+            if (bmp === k) return
+        }
+        try { bmp.recycle() } catch (_: Throwable) {}
     }
 
     suspend fun downloadRmbg(context: Context, onProgress: (Int) -> Unit) =
@@ -145,11 +158,15 @@ object OnnxAiEngine {
     private fun getOrCreateRmbgSession(context: Context): OrtSession? {
         if (!isRmbgReady(context)) return null
         rmbgSession?.let { return it }
+        // Close MI-GAN first so both neural networks never sit in native RAM simultaneously
+        try { miganSession?.close() } catch (_: Throwable) {}
+        miganSession = null
         return try {
             val env = OrtEnvironment.getEnvironment()
             val opts = OrtSession.SessionOptions().apply {
-                setIntraOpNumThreads(min(4, Runtime.getRuntime().availableProcessors().coerceAtLeast(1)))
+                setIntraOpNumThreads(min(2, Runtime.getRuntime().availableProcessors().coerceAtLeast(1)))
                 setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
+                setMemoryPatternOptimization(true)
             }
             env.createSession(rmbgFile(context).absolutePath, opts).also { rmbgSession = it }
         } catch (_: Throwable) { null }
@@ -159,11 +176,15 @@ object OnnxAiEngine {
     private fun getOrCreateMiganSession(context: Context): OrtSession? {
         if (!isMiganReady(context)) return null
         miganSession?.let { return it }
+        // Close RMBG first so both neural networks never sit in native RAM simultaneously
+        try { rmbgSession?.close() } catch (_: Throwable) {}
+        rmbgSession = null
         return try {
             val env = OrtEnvironment.getEnvironment()
             val opts = OrtSession.SessionOptions().apply {
-                setIntraOpNumThreads(min(4, Runtime.getRuntime().availableProcessors().coerceAtLeast(1)))
+                setIntraOpNumThreads(min(2, Runtime.getRuntime().availableProcessors().coerceAtLeast(1)))
                 setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
+                setMemoryPatternOptimization(true)
             }
             env.createSession(miganFile(context).absolutePath, opts).also { miganSession = it }
         } catch (_: Throwable) { null }
@@ -179,10 +200,11 @@ object OnnxAiEngine {
         val sz = 1024
         val n = sz * sz
 
+        if (bitmap.isRecycled) return null
         val scaled = Bitmap.createScaledBitmap(bitmap, sz, sz, true)
         val pixels = IntArray(n)
         scaled.getPixels(pixels, 0, sz, 0, 0, sz, sz)
-        scaled.recycle()
+        safeRecycle(scaled, bitmap)
 
         // RGB planar float32 normalized with mean=[0.5, 0.5, 0.5], std=[1.0, 1.0, 1.0]
         val floatData = FloatArray(3 * n)
@@ -226,7 +248,7 @@ object OnnxAiEngine {
                     }
                     if (bitmap.width != sz || bitmap.height != sz) {
                         val full = Bitmap.createScaledBitmap(smallMask, bitmap.width, bitmap.height, true)
-                        smallMask.recycle()
+                        safeRecycle(smallMask, full)
                         full
                     } else {
                         smallMask
@@ -249,6 +271,7 @@ object OnnxAiEngine {
         val session = getOrCreateMiganSession(context) ?: return null
         val env = OrtEnvironment.getEnvironment()
 
+        if (rawBitmap.isRecycled || maskBitmap.isRecycled) return null
         val origW = rawBitmap.width
         val origH = rawBitmap.height
         val fullN = origW * origH
@@ -287,21 +310,24 @@ object OnnxAiEngine {
         val roiImg = Bitmap.createBitmap(rawBitmap, rx0, ry0, roiW, roiH)
         val roiMask = Bitmap.createBitmap(maskBitmap, rx0, ry0, roiW, roiH)
 
-        // Run MI-GAN at up to 768px on the CROPPED ROI (massive sharpness boost over full-wallpaper downscale)
-        val scale = min(1f, 768f / max(roiW, roiH))
+        // Run MI-GAN at its native 512px cap on the cropped ROI (2.25x lower peak RAM, crisp detail, no OOM!)
+        val scale = min(1f, 512f / max(roiW, roiH))
         val mw = max(64, ((roiW * scale).toInt() / 8) * 8)
         val mh = max(64, ((roiH * scale).toInt() / 8) * 8)
         val mn = mw * mh
 
         val smallImg = Bitmap.createScaledBitmap(roiImg, mw, mh, true)
         val smallMask = Bitmap.createScaledBitmap(roiMask, mw, mh, true)
-        roiImg.recycle(); roiMask.recycle()
+        // CRITICAL: Never recycle rawBitmap/maskBitmap when ROI covers full image (createBitmap returns same instance!)
+        safeRecycle(roiImg, rawBitmap, smallImg)
+        safeRecycle(roiMask, maskBitmap, smallMask)
 
         val imgPx = IntArray(mn)
         val maskPx = IntArray(mn)
         smallImg.getPixels(imgPx, 0, mw, 0, 0, mw, mh)
         smallMask.getPixels(maskPx, 0, mw, 0, 0, mw, mh)
-        smallImg.recycle(); smallMask.recycle()
+        safeRecycle(smallImg, rawBitmap)
+        safeRecycle(smallMask, maskBitmap)
 
         // Measure local background grain amplitude around the mask border so we can match real photo texture
         var grainSum = 0.0
@@ -412,11 +438,11 @@ object OnnxAiEngine {
                             setPixels(sharpPx, 0, mw, 0, 0, mw, mh)
                         }
                         val aiRoi = Bitmap.createScaledBitmap(aiSmall, roiW, roiH, true)
-                        aiSmall.recycle()
+                        safeRecycle(aiSmall, aiRoi)
 
                         val aiRoiPixels = IntArray(roiW * roiH)
                         aiRoi.getPixels(aiRoiPixels, 0, roiW, 0, 0, roiW, roiH)
-                        aiRoi.recycle()
+                        safeRecycle(aiRoi)
 
                         val origPixels = IntArray(fullN)
                         rawBitmap.getPixels(origPixels, 0, origW, 0, 0, origW, origH)

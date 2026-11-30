@@ -74,18 +74,22 @@ class MaskEditorActivity : AppCompatActivity() {
         }
 
         btnSaveMask.setOnClickListener {
+            if (!btnSaveMask.isEnabled) return@setOnClickListener
             val edited = maskEditorView.exportMaskBitmap() ?: return@setOnClickListener
+            btnSaveMask.isEnabled = false
             progressBar.visibility = View.VISIBLE
             lifecycleScope.launch {
                 try {
                     DepthGenerator.saveEditedMask(this@MaskEditorActivity, edited, target)
-                    edited.recycle()
+                    if (!edited.isRecycled) edited.recycle()
                     Toast.makeText(this@MaskEditorActivity, "Mask saved!", Toast.LENGTH_SHORT).show()
                     finish()
-                } catch (e: Exception) {
-                    Toast.makeText(this@MaskEditorActivity, "Save failed: ${e.message}", Toast.LENGTH_LONG).show()
+                } catch (e: Throwable) {
+                    if (!edited.isRecycled) edited.recycle()
+                    Toast.makeText(this@MaskEditorActivity, "Save failed: ${e.message ?: e.javaClass.simpleName}", Toast.LENGTH_LONG).show()
                 } finally {
                     progressBar.visibility = View.GONE
+                    btnSaveMask.isEnabled = true
                 }
             }
         }
@@ -111,7 +115,7 @@ class MaskEditorActivity : AppCompatActivity() {
                             cropRect = aiRes?.second,
                             eraseMode = eraseMode
                         )
-                    } catch (_: Exception) {
+                    } catch (_: Throwable) {
                         maskEditorView.applyAiMagicCircleResult(bounds, regionMask, null, null, eraseMode)
                     } finally {
                         progressBar.visibility = View.GONE
@@ -132,12 +136,18 @@ class MaskEditorActivity : AppCompatActivity() {
         updateEditorButtons()
     }
 
+    override fun onDestroy() {
+        super.onDestroy()
+        OnnxAiEngine.releaseSessions()
+    }
+
     private fun stylePill(btn: MaterialButton, selected: Boolean, activeBgHex: String? = null, activeTxtHex: String? = null) {
         val pal = AppThemeConfig.getPalette(this)
         val bg = if (selected) (if (activeBgHex != null) Color.parseColor(activeBgHex) else pal.accent) else Color.parseColor("#2B2930")
         val fg = if (selected) (if (activeTxtHex != null) Color.parseColor(activeTxtHex) else pal.onAccent) else Color.parseColor("#E6E1E5")
         btn.backgroundTintList = ColorStateList.valueOf(bg)
         btn.setTextColor(fg)
+        btn.iconTint = ColorStateList.valueOf(fg)
     }
 
     private fun updateEditorButtons() {
