@@ -234,6 +234,7 @@ class SpatialWallpaperService : WallpaperService() {
 
             val initPrefs = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
             renderer.depthEffectEnabled = initPrefs.getBoolean("depth_effect_enabled", true)
+            renderer.dynamicVideoTracking = initPrefs.getBoolean("dynamic_video_tracking", true)
             renderer.preventVideoPause = initPrefs.getBoolean("prevent_video_pause", true)
             glSurfaceView = WallpaperGLSurfaceView(applicationContext).apply {
                 setEGLContextClientVersion(2)
@@ -262,10 +263,13 @@ class SpatialWallpaperService : WallpaperService() {
             val hv = File(dir, "home_video.mp4").lastModified()
             val lvd = File(dir, "lock_video_depth.png").lastModified()
             val hvd = File(dir, "home_video_depth.png").lastModified()
+            val lseq = File(dir, "lock_video_frames/meta.txt").lastModified()
+            val hseq = File(dir, "home_video_frames/meta.txt").lastModified()
+            val dynTrack = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).getBoolean("dynamic_video_tracking", true)
             val sepVid = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).getBoolean("use_separate_home_video", true)
             val lvc = VideoCropConfig.load(applicationContext, "lock").signature()
             val hvc = VideoCropConfig.load(applicationContext, "home").signature()
-            return "$useVideo|$sepVid|$lvc|$hvc|$lvd|$hvd|$antiShimmer|$liteMask|$lowRam|$resScalePct|$useSeparateHome|$p|$d|$b|$hp|$hd|$hb|$v|$hv"
+            return "$useVideo|$sepVid|$dynTrack|$lvc|$hvc|$lvd|$hvd|$lseq|$hseq|$antiShimmer|$liteMask|$lowRam|$resScalePct|$useSeparateHome|$p|$d|$b|$hp|$hd|$hb|$v|$hv"
         }
 
         private fun computeOverlaySignature(): String {
@@ -292,6 +296,7 @@ class SpatialWallpaperService : WallpaperService() {
                 renderer.useSeparateHomeVideo = prefs.getBoolean("use_separate_home_video", true)
                 renderer.useSeparateHome = prefs.getBoolean("use_separate_home", true)
                 renderer.depthEffectEnabled = prefs.getBoolean("depth_effect_enabled", true)
+                renderer.dynamicVideoTracking = prefs.getBoolean("dynamic_video_tracking", true)
                 renderer.preventVideoPause = prefs.getBoolean("prevent_video_pause", true)
                 glSurfaceView?.preserveEGLContextOnPause = prefs.getBoolean("preserve_egl_context", true)
                 renderer.antiShimmerEnabled = antiShimmer

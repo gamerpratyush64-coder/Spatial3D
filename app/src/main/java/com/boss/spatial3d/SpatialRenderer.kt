@@ -14,6 +14,7 @@ import android.opengl.GLUtils
 import android.os.SystemClock
 import android.view.Surface
 import java.io.File
+import kotlinx.coroutines.launch
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -35,7 +36,9 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
     @Volatile var useVideoBg = false
     @Volatile var useSeparateHomeVideo = true
     @Volatile var depthEffectEnabled = true
+    @Volatile var dynamicVideoTracking = true
     @Volatile var preventVideoPause = true
+    @Volatile private var needsVideoMaskReload = false
     @Volatile var isSurfaceVisible = true
     @Volatile private var videoNeedsRecover = false
     @Volatile var useSeparateHome = false
@@ -83,9 +86,24 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
     private var videoResumedAtMs = 0L
     private var lastWatchdogRecoverMs = 0L
 
-    private val videoMaskTextures = IntArray(2) // 0=lock_video_depth, 1=home_video_depth
+    private val videoMaskTextures = IntArray(4) // 0=lockA, 1=lockB, 2=homeA, 3=homeB
     private var hasLockVideoMask = false
     private var hasHomeVideoMask = false
+
+    private class VideoMaskSequence(
+        val width: Int,
+        val height: Int,
+        val durationMs: Long,
+        val timesMs: LongArray,
+        val buffers: Array<ByteBuffer>,
+        var uploadedIdxA: Int = -1,
+        var uploadedIdxB: Int = -1
+    )
+
+    @Volatile private var lockVideoSeq: VideoMaskSequence? = null
+    @Volatile private var homeVideoSeq: VideoMaskSequence? = null
+    @Volatile private var isBuildingLockSeq = false
+    @Volatile private var isBuildingHomeSeq = false
 
     private var screenRatio = 0.46f
     private var lockRatio = 0.46f
@@ -326,6 +344,8 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         uniform sampler2D uClock;
         uniform sampler2D uFrontOverlay;
         uniform sampler2D uVideoMask;
+        uniform sampler2D uVideoMaskNext;
+        uniform float uMaskBlend;
         uniform float uHasVideoMask;
         uniform float uDepthEnabled;
         uniform float uAntiShimmer;
@@ -340,17 +360,17 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         uniform float uCropFlip;
         varying vec2 vScreenUV;
 
-        float sampleVideoMaskAA(vec2 uv) {
-            float c = texture2D(uVideoMask, uv).r;
+        float sampleMaskTexAA(sampler2D tex, vec2 uv) {
+            float c = texture2D(tex, uv).r;
             if (uAntiShimmer < 0.5) {
                 return smoothstep(0.10, 0.90, c);
             }
-            float d = 0.0014;
+            float d = 0.0015;
             float avg = c * 0.40 +
-                texture2D(uVideoMask, clamp(uv + vec2(d, 0.0), 0.001, 0.999)).r * 0.15 +
-                texture2D(uVideoMask, clamp(uv - vec2(d, 0.0), 0.001, 0.999)).r * 0.15 +
-                texture2D(uVideoMask, clamp(uv + vec2(0.0, d), 0.001, 0.999)).r * 0.15 +
-                texture2D(uVideoMask, clamp(uv - vec2(0.0, d), 0.001, 0.999)).r * 0.15;
+                texture2D(tex, clamp(uv + vec2(d, 0.0), 0.001, 0.999)).r * 0.15 +
+                texture2D(tex, clamp(uv - vec2(d, 0.0), 0.001, 0.999)).r * 0.15 +
+                texture2D(tex, clamp(uv + vec2(0.0, d), 0.001, 0.999)).r * 0.15 +
+                texture2D(tex, clamp(uv - vec2(0.0, d), 0.001, 0.999)).r * 0.15;
             return smoothstep(0.12, 0.88, avg);
         }
 
@@ -370,8 +390,17 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             float bAlpha = behindTex.a * uClockAlpha;
             vec3 withBehind = vidColor * (1.0 - bAlpha) + behindTex.rgb * uClockAlpha;
 
-            // 2) Occlude Behind-Subject layer with the live video's foreground subject mask when 3D Depth Effect is ON!
-            float fgAlpha = (uDepthEnabled > 0.5 && uHasVideoMask > 0.5) ? sampleVideoMaskAA(vidUV) : 0.0;
+            // 2) Dynamically occlude Behind-Subject layer with the moving subject mask (60 FPS temporal blend)
+            float fgAlpha = 0.0;
+            if (uDepthEnabled > 0.5 && uHasVideoMask > 0.5) {
+                float m0 = sampleMaskTexAA(uVideoMask, vidUV);
+                if (uMaskBlend > 0.005) {
+                    float m1 = sampleMaskTexAA(uVideoMaskNext, vidUV);
+                    fgAlpha = mix(m0, m1, uMaskBlend);
+                } else {
+                    fgAlpha = m0;
+                }
+            }
             vec3 afterDepth = mix(withBehind, vidColor, fgAlpha);
 
             // 3) Draw In-Front Clock & Custom Text above the subject
@@ -391,7 +420,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         videoProgram = createProgram(vertexShaderCode, videoFragmentShader)
         GLES20.glGenTextures(5, lockTextures, 0)
         GLES20.glGenTextures(5, homeTextures, 0)
-        GLES20.glGenTextures(2, videoMaskTextures, 0)
+        GLES20.glGenTextures(4, videoMaskTextures, 0)
 
         val vTex = IntArray(2)
         GLES20.glGenTextures(2, vTex, 0)
@@ -565,6 +594,10 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         if (needsReload) {
             if (useVideoBg) setupVideoPlayer() else { releaseVideo(); loadTextures() }
             needsReload = false
+            needsVideoMaskReload = false
+        } else if (needsVideoMaskReload && useVideoBg) {
+            loadVideoMasks()
+            needsVideoMaskReload = false
         }
 
         val fmt = if (ClockStyleRenderer.needsSecondTicks(clockConfig.style)) "HHmmss" else "HHmm"
@@ -661,14 +694,37 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, vidBehindTex)
             GLES20.glUniform1i(GLES20.glGetUniformLocation(videoProgram, "uClock"), 1)
-            val hasCurMask = if (useHomeSlot) hasHomeVideoMask else hasLockVideoMask
-            val curMaskTex = if (useHomeSlot) videoMaskTextures[1] else videoMaskTextures[0]
+            val seq = if (useHomeSlot) homeVideoSeq else lockVideoSeq
+            val texA = if (useHomeSlot) videoMaskTextures[2] else videoMaskTextures[0]
+            val texB = if (useHomeSlot) videoMaskTextures[3] else videoMaskTextures[1]
+            var hasCurMask = if (useHomeSlot) hasHomeVideoMask else hasLockVideoMask
+            var maskBlend = 0f
+
+            if (depthEffectEnabled && dynamicVideoTracking && seq != null && seq.buffers.isNotEmpty()) {
+                val posMs = try { (activeMediaPlayer?.currentPosition ?: 0).toLong() } catch (_: Throwable) { 0L }
+                val (idx0, idx1, blend) = findSequenceFramePair(seq, posMs)
+                if (seq.uploadedIdxA != idx0) {
+                    uploadLuminanceSubImage(texA, seq.width, seq.height, seq.buffers[idx0])
+                    seq.uploadedIdxA = idx0
+                }
+                if (idx1 != idx0 && seq.uploadedIdxB != idx1) {
+                    uploadLuminanceSubImage(texB, seq.width, seq.height, seq.buffers[idx1])
+                    seq.uploadedIdxB = idx1
+                }
+                hasCurMask = true
+                maskBlend = if (idx1 == idx0) 0f else blend
+            }
+
             GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, vidFrontTex)
             GLES20.glUniform1i(GLES20.glGetUniformLocation(videoProgram, "uFrontOverlay"), 2)
             GLES20.glActiveTexture(GLES20.GL_TEXTURE3)
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, curMaskTex)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texA)
             GLES20.glUniform1i(GLES20.glGetUniformLocation(videoProgram, "uVideoMask"), 3)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE4)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texB)
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(videoProgram, "uVideoMaskNext"), 4)
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uMaskBlend"), maskBlend)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uHasVideoMask"), if (hasCurMask) 1f else 0f)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uDepthEnabled"), if (depthEffectEnabled) 1f else 0f)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uAntiShimmer"), if (antiShimmerEnabled) 1f else 0f)
@@ -782,8 +838,145 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         startSingleSlotVideoPlayer(if (wantHome) 1 else 0)
     }
 
+    private fun findSequenceFramePair(seq: VideoMaskSequence, rawPosMs: Long): Triple<Int, Int, Float> {
+        val times = seq.timesMs
+        val n = times.size
+        if (n <= 1) return Triple(0, 0, 0f)
+        val pos = if (seq.durationMs > 0L) (rawPosMs % seq.durationMs).coerceAtLeast(0L) else rawPosMs.coerceAtLeast(0L)
+        if (pos <= times[0]) return Triple(0, 0, 0f)
+        if (pos >= times[n - 1]) return Triple(n - 1, n - 1, 0f)
+
+        var lo = 0
+        var hi = n - 1
+        while (lo + 1 < hi) {
+            val mid = (lo + hi) ushr 1
+            if (times[mid] <= pos) lo = mid else hi = mid
+        }
+        val span = (times[hi] - times[lo]).coerceAtLeast(1L)
+        val blend = ((pos - times[lo]).toFloat() / span.toFloat()).coerceIn(0f, 1f)
+        return Triple(lo, hi, blend)
+    }
+
+    private fun allocateLuminanceTexture(texId: Int, w: Int, h: Int, initial: ByteBuffer) {
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 1)
+        initial.position(0)
+        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_LUMINANCE, w, h, 0, GLES20.GL_LUMINANCE, GLES20.GL_UNSIGNED_BYTE, initial)
+    }
+
+    private fun uploadLuminanceSubImage(texId: Int, w: Int, h: Int, buf: ByteBuffer) {
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
+        GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 1)
+        buf.position(0)
+        GLES20.glTexSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, w, h, GLES20.GL_LUMINANCE, GLES20.GL_UNSIGNED_BYTE, buf)
+    }
+
+    private fun bitmapToLuminanceBuffer(bmp: Bitmap): ByteBuffer {
+        val w = bmp.width
+        val h = bmp.height
+        val pixels = IntArray(w * h)
+        bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+        val buf = ByteBuffer.allocateDirect(w * h).order(ByteOrder.nativeOrder())
+        for (i in pixels.indices) {
+            buf.put(((pixels[i] shr 16) and 0xFF).toByte())
+        }
+        buf.position(0)
+        return buf
+    }
+
+    private fun loadSequenceForTarget(target: String, texA: Int, texB: Int): VideoMaskSequence? {
+        val seqDir = DepthGenerator.getVideoFramesDir(context, target)
+        val metaFile = File(seqDir, "meta.txt")
+        if (!metaFile.exists() || File(seqDir, "manual_override.flag").exists()) return null
+
+        return try {
+            val props = HashMap<String, String>()
+            metaFile.readLines().forEach { line ->
+                val eq = line.indexOf('=')
+                if (eq > 0) props[line.substring(0, eq).trim()] = line.substring(eq + 1).trim()
+            }
+            val durationMs = props["durationMs"]?.toLongOrNull() ?: 3000L
+            val times = (props["times"] ?: "").split(",").mapNotNull { it.trim().toLongOrNull() }.toLongArray()
+            if (times.isEmpty()) return null
+
+            val buffers = ArrayList<ByteBuffer>(times.size)
+            val validTimes = ArrayList<Long>(times.size)
+            var seqW = 0
+            var seqH = 0
+
+            for (i in times.indices) {
+                val f = File(seqDir, String.format(java.util.Locale.US, "mask_%02d.png", i))
+                if (!f.exists()) continue
+                val rawBmp = BitmapFactory.decodeFile(f.absolutePath) ?: continue
+                val bmp = if (seqW == 0) {
+                    seqW = rawBmp.width
+                    seqH = rawBmp.height
+                    rawBmp
+                } else if (rawBmp.width != seqW || rawBmp.height != seqH) {
+                    Bitmap.createScaledBitmap(rawBmp, seqW, seqH, true).also { rawBmp.recycle() }
+                } else {
+                    rawBmp
+                }
+                buffers.add(bitmapToLuminanceBuffer(bmp))
+                validTimes.add(times[i])
+                bmp.recycle()
+            }
+
+            if (buffers.isEmpty() || seqW <= 0 || seqH <= 0) return null
+
+            allocateLuminanceTexture(texA, seqW, seqH, buffers[0])
+            allocateLuminanceTexture(texB, seqW, seqH, buffers[min(1, buffers.size - 1)])
+
+            VideoMaskSequence(
+                width = seqW,
+                height = seqH,
+                durationMs = durationMs,
+                timesMs = validTimes.toLongArray(),
+                buffers = buffers.toTypedArray(),
+                uploadedIdxA = 0,
+                uploadedIdxB = min(1, buffers.size - 1)
+            )
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun triggerBackgroundVideoSeqBuild(target: String) {
+        val videoFile = File(context.filesDir, if (target == "home") "home_video.mp4" else "bg_video.mp4")
+        if (!videoFile.exists()) return
+        val seqDir = DepthGenerator.getVideoFramesDir(context, target)
+        if (File(seqDir, "meta.txt").exists() || File(seqDir, "manual_override.flag").exists()) return
+
+        if (target == "home") {
+            if (isBuildingHomeSeq) return
+            isBuildingHomeSeq = true
+        } else {
+            if (isBuildingLockSeq) return
+            isBuildingLockSeq = true
+        }
+
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            try {
+                val ok = DepthGenerator.generateVideoDepthMask(context, videoFile, target)
+                if (ok) {
+                    needsVideoMaskReload = true
+                    onRequestAnotherFrame?.invoke()
+                }
+            } catch (_: Throwable) {
+            } finally {
+                if (target == "home") isBuildingHomeSeq = false else isBuildingLockSeq = false
+            }
+        }
+    }
+
     private fun loadVideoMasks() {
         val maxTexDim = AppThemeConfig.getMaxTextureDim(context)
+
+        // 1) Load static fallback keyframe mask into videoMaskTextures[0]
         val lockMaskFile = File(context.filesDir, "lock_video_depth.png")
         val lockBmp = decodeForTexture(lockMaskFile, maxTexDim, useRgb565 = false)
         if (lockBmp != null) {
@@ -794,14 +987,27 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             hasLockVideoMask = false
         }
 
+        // 2) Load multi-keyframe dynamic motion sequence for Lock Video (or build in background if missing)
+        lockVideoSeq = if (dynamicVideoTracking) loadSequenceForTarget("lock", videoMaskTextures[0], videoMaskTextures[1]) else null
+        if (dynamicVideoTracking && lockVideoSeq == null) {
+            triggerBackgroundVideoSeqBuild("lock")
+        }
+
+        // 3) Load static fallback keyframe mask into videoMaskTextures[2]
         val homeMaskFile = File(context.filesDir, "home_video_depth.png")
         val homeBmp = decodeForTexture(homeMaskFile, maxTexDim, useRgb565 = false)
         if (homeBmp != null) {
-            uploadMaskTexture(videoMaskTextures[1], homeBmp)
+            uploadMaskTexture(videoMaskTextures[2], homeBmp)
             homeBmp.recycle()
             hasHomeVideoMask = true
         } else {
             hasHomeVideoMask = false
+        }
+
+        // 4) Load multi-keyframe dynamic motion sequence for Home Video (or build in background if missing)
+        homeVideoSeq = if (dynamicVideoTracking) loadSequenceForTarget("home", videoMaskTextures[2], videoMaskTextures[3]) else null
+        if (dynamicVideoTracking && homeVideoSeq == null) {
+            triggerBackgroundVideoSeqBuild("home")
         }
     }
 

@@ -53,6 +53,7 @@ class LiveVideoActivity : AppCompatActivity() {
     private lateinit var switchPreserveEgl: SwitchMaterial
     private lateinit var switchDualLive: SwitchMaterial
     private lateinit var switchDepthEffect: SwitchMaterial
+    private lateinit var switchDynamicTracking: SwitchMaterial
     private lateinit var tvDualHint: TextView
 
     private var pendingTarget = "lock"
@@ -79,6 +80,9 @@ class LiveVideoActivity : AppCompatActivity() {
                     }
                     val savedFile = File(filesDir, if (target == "home") "home_video.mp4" else "bg_video.mp4")
                     DepthGenerator.generateVideoDepthMask(this@LiveVideoActivity, savedFile, target)
+                    if (target == "lock" && !File(filesDir, "home_video_frames/meta.txt").exists()) {
+                        DepthGenerator.copyVideoDepthSequence(this@LiveVideoActivity, "lock", "home")
+                    }
                     val otherPfx = if (target == "home") "lock_video_" else "home_video_"
                     val curPfx = if (target == "home") "home_video_" else "lock_video_"
                     if (!File(filesDir, "${otherPfx}depth.png").exists() && File(filesDir, "${curPfx}depth.png").exists()) {
@@ -132,6 +136,7 @@ class LiveVideoActivity : AppCompatActivity() {
         switchPreserveEgl = findViewById(R.id.switchPreserveEgl)
         switchDualLive = findViewById(R.id.switchDualLiveVideo)
         switchDepthEffect = findViewById(R.id.switchLiveDepthEffect)
+        switchDynamicTracking = findViewById(R.id.switchDynamicVideoTracking)
         tvDualHint = findViewById(R.id.tvDualVideoHint)
 
         findViewById<MaterialButton>(R.id.btnLiveBack).setOnClickListener { finish() }
@@ -171,6 +176,7 @@ class LiveVideoActivity : AppCompatActivity() {
             File(filesDir, "bg_video.mp4").delete()
             File(filesDir, "lock_video_photo.png").delete()
             File(filesDir, "lock_video_depth.png").delete()
+            DepthGenerator.clearVideoDepthSequence(this, "lock")
             VideoCropConfig.reset(this, "lock")
             refreshCardsAndPreview()
             Toast.makeText(this, "Lock video cleared", Toast.LENGTH_SHORT).show()
@@ -180,6 +186,7 @@ class LiveVideoActivity : AppCompatActivity() {
             File(filesDir, "home_video.mp4").delete()
             File(filesDir, "home_video_photo.png").delete()
             File(filesDir, "home_video_depth.png").delete()
+            DepthGenerator.clearVideoDepthSequence(this, "home")
             VideoCropConfig.reset(this, "home")
             refreshCardsAndPreview()
             Toast.makeText(this, "Home video cleared", Toast.LENGTH_SHORT).show()
@@ -226,6 +233,7 @@ class LiveVideoActivity : AppCompatActivity() {
                     val lvd = File(filesDir, "lock_video_depth.png")
                     if (lvp.exists()) lvp.copyTo(File(filesDir, "home_video_photo.png"), overwrite = true)
                     if (lvd.exists()) lvd.copyTo(File(filesDir, "home_video_depth.png"), overwrite = true)
+                    DepthGenerator.copyVideoDepthSequence(this@LiveVideoActivity, "lock", "home")
                 }
                 refreshCardsAndPreview()
                 Toast.makeText(this@LiveVideoActivity, "Mirrored Lock Video → Home Video!", Toast.LENGTH_SHORT).show()
@@ -237,6 +245,7 @@ class LiveVideoActivity : AppCompatActivity() {
         switchPreserveEgl.isChecked = prefs.getBoolean("preserve_egl_context", true)
         switchDualLive.isChecked = prefs.getBoolean("use_separate_home_video", true)
         switchDepthEffect.isChecked = prefs.getBoolean("depth_effect_enabled", true)
+        switchDynamicTracking.isChecked = prefs.getBoolean("dynamic_video_tracking", true)
 
         updateDualHint(switchDualLive.isChecked)
 
@@ -252,6 +261,32 @@ class LiveVideoActivity : AppCompatActivity() {
         }
         switchDepthEffect.setOnCheckedChangeListener { _, checked ->
             prefs.edit().putBoolean("depth_effect_enabled", checked).apply()
+        }
+        switchDynamicTracking.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean("dynamic_video_tracking", checked).apply()
+        }
+        findViewById<MaterialButton>(R.id.btnRetrackVideoMotion).setOnClickListener {
+            val lockVid = File(filesDir, "bg_video.mp4")
+            val homeVid = File(filesDir, "home_video.mp4")
+            if (!lockVid.exists() && !homeVid.exists()) {
+                Toast.makeText(this, "Pick a Lock or Home video first", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            lockProgress.visibility = View.VISIBLE
+            homeProgress.visibility = View.VISIBLE
+            Toast.makeText(this, "Tracking moving subject across video frames...", Toast.LENGTH_SHORT).show()
+            lifecycleScope.launch {
+                try {
+                    if (lockVid.exists()) DepthGenerator.generateVideoDepthMask(this@LiveVideoActivity, lockVid, "lock")
+                    if (homeVid.exists()) DepthGenerator.generateVideoDepthMask(this@LiveVideoActivity, homeVid, "home")
+                    Toast.makeText(this@LiveVideoActivity, "Motion depth sequence updated!", Toast.LENGTH_LONG).show()
+                } catch (e: Throwable) {
+                    Toast.makeText(this@LiveVideoActivity, "Tracking error: ${e.message}", Toast.LENGTH_LONG).show()
+                } finally {
+                    lockProgress.visibility = View.GONE
+                    homeProgress.visibility = View.GONE
+                }
+            }
         }
 
         findViewById<MaterialButton>(R.id.btnApplyLiveVideo).setOnClickListener { applyLiveVideoWallpaper() }
@@ -278,7 +313,7 @@ class LiveVideoActivity : AppCompatActivity() {
         val thumbColors = ColorStateList(states, intArrayOf(pal.accent, Color.parseColor("#938F99")))
         val trackColors = ColorStateList(states, intArrayOf(pal.container, Color.parseColor("#35343C")))
 
-        listOf(switchPreventPause, switchPreserveEgl, switchDualLive, switchDepthEffect).forEach { sw ->
+        listOf(switchPreventPause, switchPreserveEgl, switchDualLive, switchDepthEffect, switchDynamicTracking).forEach { sw ->
             sw.thumbTintList = thumbColors
             sw.trackTintList = trackColors
         }
@@ -287,6 +322,8 @@ class LiveVideoActivity : AppCompatActivity() {
             findViewById<TextView>(id).setTextColor(pal.accent)
         }
         findViewById<ImageView>(R.id.ivDepthLayerIcon).imageTintList = ColorStateList.valueOf(pal.accent)
+        findViewById<ImageView>(R.id.ivMotionTrackIcon).imageTintList = ColorStateList.valueOf(pal.accent)
+        findViewById<MaterialButton>(R.id.btnRetrackVideoMotion).setTextColor(pal.accent)
         btnCropLock.setTextColor(pal.accent)
         btnCropHome.setTextColor(pal.accent)
     }
@@ -343,7 +380,7 @@ class LiveVideoActivity : AppCompatActivity() {
         val lockFile = File(filesDir, "bg_video.mp4")
         val homeFile = File(filesDir, "home_video.mp4")
         val isVideoActive = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).getBoolean("use_video_bg", false)
-        tvLiveModeBadge.text = if (isVideoActive) "Active • v5.1" else "Spatial3D v5.1"
+        tvLiveModeBadge.text = if (isVideoActive) "Active • v5.2" else "Spatial3D v5.2"
 
         lifecycleScope.launch {
             val lockInfo = withContext(Dispatchers.IO) { extractVideoThumbAndMeta(lockFile) }
@@ -480,10 +517,11 @@ class LiveVideoActivity : AppCompatActivity() {
             .putBoolean("preserve_egl_context", switchPreserveEgl.isChecked)
             .putBoolean("use_separate_home_video", switchDualLive.isChecked)
             .putBoolean("depth_effect_enabled", switchDepthEffect.isChecked)
+            .putBoolean("dynamic_video_tracking", switchDynamicTracking.isChecked)
             .apply()
 
-        val needLockMask = switchDepthEffect.isChecked && lockExists && !File(filesDir, "lock_video_depth.png").exists()
-        val needHomeMask = switchDepthEffect.isChecked && homeExists && !File(filesDir, "home_video_depth.png").exists()
+        val needLockMask = switchDepthEffect.isChecked && lockExists && (!File(filesDir, "lock_video_depth.png").exists() || (switchDynamicTracking.isChecked && !File(filesDir, "lock_video_frames/meta.txt").exists()))
+        val needHomeMask = switchDepthEffect.isChecked && homeExists && (!File(filesDir, "home_video_depth.png").exists() || (switchDynamicTracking.isChecked && !File(filesDir, "home_video_frames/meta.txt").exists()))
         if (needLockMask || needHomeMask) {
             lockProgress.visibility = View.VISIBLE
             lifecycleScope.launch {

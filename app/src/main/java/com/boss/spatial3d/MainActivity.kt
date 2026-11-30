@@ -297,11 +297,15 @@ class MainActivity : AppCompatActivity() {
 
         val infoText = TextView(this).apply {
             text = """
-                Spatial3D • Version 5.1
+                Spatial3D • Version 5.2
                 Developer: dev.pr@tyush.404
                 Engine: OpenGL ES 2.0 + ONNX Neural AI (RMBG-1.4 & MI-GAN)
 
-                ━━ v5.1 (Current) ━━
+                ━━ v5.2 (Current) ━━
+                • Added Real-Time Dynamic Motion Depth Tracking for Live Video wallpapers: tracks moving bikers, cars, and subjects across the entire video loop using a multi-keyframe AI depth sequence synced to MediaPlayer playback with 60 FPS temporal cross-fading so Clock Faces & Custom Text dynamically tuck behind moving objects
+                • Auto-upgrades existing Lock & Home live videos in the background + added "Dynamic Motion Tracking" toggle and "↻ Re-Track Moving Subject Across Video" button in Live Video Settings
+
+                ━━ v5.1 ━━
                 • Complete Material You / Android 17 UI Redesign across the Main Personalize screen and a brand-new full-screen Settings screen (grouped rounded section cards, clean list dividers, uppercase accent headers, sticky bottom pill CTA bar, and all OOS 17 icons preserved)
                 • Added Rose Coral (System UI) accent palette in Settings → Appearance & Accent Color
 

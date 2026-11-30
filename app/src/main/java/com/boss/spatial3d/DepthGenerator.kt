@@ -155,61 +155,177 @@ object DepthGenerator {
     }
 
 
-    /**
-     * Extracts a keyframe from a Live Video (bg_video.mp4 or home_video.mp4) and runs AI segmentation
-     * (RMBG-1.4 -> ML Kit -> Saliency) to generate its foreground depth mask so Clock & Custom Text
-     * tuck cleanly behind the subject in Live Video mode!
-     */
-    suspend fun generateVideoDepthMask(context: Context, videoFile: File, target: String = "lock"): Boolean =
-        withContext(Dispatchers.IO) {
-            if (!videoFile.exists() || videoFile.length() < 1024L) return@withContext false
-            val mmr = android.media.MediaMetadataRetriever()
-            val rawFrame = try {
-                mmr.setDataSource(videoFile.absolutePath)
-                mmr.getFrameAtTime(200_000L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                    ?: mmr.getFrameAtTime(0L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-            } catch (_: Throwable) {
-                null
-            } finally {
-                try { mmr.release() } catch (_: Throwable) {}
-            } ?: return@withContext false
+    fun getVideoFramesDir(context: Context, target: String): File {
+        val dirName = if (target == "home" || target == "home_video") "home_video_frames" else "lock_video_frames"
+        return File(context.filesDir, dirName)
+    }
 
-            val maxDim = AppThemeConfig.getMaxPhotoDim(context)
-            val scale = min(1f, maxDim.toFloat() / max(rawFrame.width, rawFrame.height))
-            val frame = if (scale < 0.999f) {
-                val s = Bitmap.createScaledBitmap(
-                    rawFrame,
-                    max(1, (rawFrame.width * scale).toInt()),
-                    max(1, (rawFrame.height * scale).toInt()),
-                    true
-                )
-                if (s !== rawFrame) rawFrame.recycle()
-                s
-            } else {
-                if (rawFrame.config != Bitmap.Config.ARGB_8888) {
-                    val copy = rawFrame.copy(Bitmap.Config.ARGB_8888, false)
-                    rawFrame.recycle()
-                    copy
-                } else rawFrame
+    fun clearVideoDepthSequence(context: Context, target: String) {
+        getVideoFramesDir(context, target).deleteRecursively()
+    }
+
+    fun copyVideoDepthSequence(context: Context, fromTarget: String, toTarget: String) {
+        val src = getVideoFramesDir(context, fromTarget)
+        val dst = getVideoFramesDir(context, toTarget)
+        dst.deleteRecursively()
+        if (src.exists() && src.isDirectory) {
+            dst.mkdirs()
+            src.listFiles()?.forEach { f ->
+                if (f.isFile) f.copyTo(File(dst, f.name), overwrite = true)
             }
-
-            val (maskBitmap, _) = generateCrispMaskSafe(context, frame)
-            val pfx = if (target == "home") "home_video_" else "lock_video_"
-            val pOut = File(context.filesDir, "${pfx}photo.png")
-            val dOut = File(context.filesDir, "${pfx}depth.png")
-            saveBitmap(frame, pOut)
-            saveBitmap(maskBitmap, dOut)
-
-            if (target == "lock") {
-                val cfg = ClockConfig.load(context)
-                ClockStyleRenderer.computeAndSaveAutoColor(context, frame, cfg.xPos, cfg.yPos)
-            }
-
-            if (!frame.isRecycled) frame.recycle()
-            if (!maskBitmap.isRecycled) maskBitmap.recycle()
-            OnnxAiEngine.releaseSessions()
-            true
         }
+    }
+
+    /**
+     * Generates both the keyframe mask AND a multi-frame AI depth sequence across the entire video loop
+     * so moving subjects (bikers, cars, characters) dynamically occlude the Clock Face & Custom Text in real time!
+     */
+    suspend fun generateVideoDepthMask(
+        context: Context,
+        videoFile: File,
+        target: String = "lock",
+        onProgress: ((Int) -> Unit)? = null
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (!videoFile.exists() || videoFile.length() < 1024L) return@withContext false
+
+        val mmr = android.media.MediaMetadataRetriever()
+        val durationMs: Long
+        try {
+            mmr.setDataSource(videoFile.absolutePath)
+            durationMs = (mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull() ?: 3000L).coerceIn(500L, 60_000L)
+        } catch (_: Throwable) {
+            try { mmr.release() } catch (_: Throwable) {}
+            return@withContext false
+        }
+
+        val lowRam = AppThemeConfig.isLowRamMode(context)
+        val maxFrames = if (lowRam) 10 else 20
+        val stepMs = if (lowRam) 340L else 210L
+        val frameCount = min(maxFrames, max(4, (durationMs / stepMs).toInt()))
+        val seqMaxDim = if (lowRam) 288 else 384
+
+        val seqDir = getVideoFramesDir(context, target)
+        seqDir.deleteRecursively()
+        seqDir.mkdirs()
+
+        val pfx = if (target == "home") "home_video_" else "lock_video_"
+        val pOut = File(context.filesDir, "${pfx}photo.png")
+        val dOut = File(context.filesDir, "${pfx}depth.png")
+
+        // Create a single reusable ML Kit segmenter for ultra-fast batch tracking (~40ms/frame on GPU/NPU)
+        ensureAiModelInstalled(context)
+        val mlSegmenter = try {
+            val opts = SubjectSegmenterOptions.Builder().enableForegroundConfidenceMask().build()
+            SubjectSegmentation.getClient(opts)
+        } catch (_: Throwable) {
+            null
+        }
+
+        val sampleTimes = LongArray(frameCount) { idx ->
+            if (frameCount <= 1) 0L
+            else ((durationMs - 60L).coerceAtLeast(0L) * idx) / (frameCount - 1)
+        }
+
+        var savedCount = 0
+        val validTimes = ArrayList<Long>(frameCount)
+
+        try {
+            for (idx in 0 until frameCount) {
+                val tMs = sampleTimes[idx]
+                val rawFrame = try {
+                    mmr.getFrameAtTime(tMs * 1000L, android.media.MediaMetadataRetriever.OPTION_CLOSEST)
+                        ?: mmr.getFrameAtTime(tMs * 1000L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                } catch (_: Throwable) {
+                    null
+                } ?: continue
+
+                // Frame 0 also updates the full-res preview photo/mask for Clock Studio & Magic Mask
+                if (savedCount == 0) {
+                    val maxDim = AppThemeConfig.getMaxPhotoDim(context)
+                    val s0 = min(1f, maxDim.toFloat() / max(rawFrame.width, rawFrame.height))
+                    val heroFrame = if (s0 < 0.999f) {
+                        Bitmap.createScaledBitmap(
+                            rawFrame,
+                            max(1, (rawFrame.width * s0).toInt()),
+                            max(1, (rawFrame.height * s0).toInt()),
+                            true
+                        )
+                    } else {
+                        rawFrame.copy(Bitmap.Config.ARGB_8888, false)
+                    }
+                    val (heroMask, _) = generateCrispMaskSafe(context, heroFrame)
+                    saveBitmap(heroFrame, pOut)
+                    saveBitmap(heroMask, dOut)
+                    if (target == "lock") {
+                        val cfg = ClockConfig.load(context)
+                        ClockStyleRenderer.computeAndSaveAutoColor(context, heroFrame, cfg.xPos, cfg.yPos)
+                    }
+                    if (!heroFrame.isRecycled) heroFrame.recycle()
+                    if (!heroMask.isRecycled) heroMask.recycle()
+                }
+
+                // Scale frame to compact tracking size (384px / 288px) for fast AI segmentation
+                val sc = min(1f, seqMaxDim.toFloat() / max(rawFrame.width, rawFrame.height))
+                val smallFrame = if (sc < 0.999f) {
+                    val sb = Bitmap.createScaledBitmap(
+                        rawFrame,
+                        max(1, (rawFrame.width * sc).toInt()),
+                        max(1, (rawFrame.height * sc).toInt()),
+                        true
+                    )
+                    if (sb !== rawFrame) rawFrame.recycle()
+                    sb
+                } else {
+                    rawFrame
+                }
+
+                val frameMask = segmentVideoFrameFast(context, smallFrame, mlSegmenter)
+                if (!smallFrame.isRecycled) smallFrame.recycle()
+
+                if (frameMask != null) {
+                    val outMaskFile = File(seqDir, String.format(java.util.Locale.US, "mask_%02d.png", savedCount))
+                    saveBitmap(frameMask, outMaskFile)
+                    if (!frameMask.isRecycled) frameMask.recycle()
+                    validTimes.add(tMs)
+                    savedCount++
+                }
+
+                onProgress?.invoke(((idx + 1) * 100) / frameCount)
+            }
+        } finally {
+            try { mmr.release() } catch (_: Throwable) {}
+            try { mlSegmenter?.close() } catch (_: Throwable) {}
+            OnnxAiEngine.releaseSessions()
+        }
+
+        if (savedCount > 0) {
+            val metaFile = File(seqDir, "meta.txt")
+            val timesCsv = validTimes.joinToString(",")
+            metaFile.writeText("durationMs=$durationMs\ncount=$savedCount\ntimes=$timesCsv\n")
+        }
+
+        savedCount > 0 || dOut.exists()
+    }
+
+    private suspend fun segmentVideoFrameFast(
+        context: Context,
+        bitmap: Bitmap,
+        reusableSegmenter: com.google.mlkit.vision.segmentation.subject.SubjectSegmenter?
+    ): Bitmap? {
+        // 1) Try fast batch ML Kit Subject Segmentation first (GPU/NPU accelerated, ~40ms/frame)
+        if (reusableSegmenter != null) {
+            val mlMask = runMlKitWithClient(bitmap, reusableSegmenter)
+            if (mlMask != null) return mlMask
+        }
+        // 2) Fallback to RMBG-1.4 ONNX if active
+        if (OnnxAiEngine.isRmbgActive(context)) {
+            val rmbg = OnnxAiEngine.segmentWithRmbg(context, bitmap)
+            if (rmbg != null) return rmbg
+        }
+        // 3) Offline border-contrast saliency fallback
+        return createSmartSaliencyMask(bitmap)
+    }
 
     suspend fun loadActivePreview(context: Context, target: String = "lock"): Pair<Bitmap, Bitmap>? =
         withContext(Dispatchers.IO) {
@@ -296,6 +412,10 @@ object DepthGenerator {
             val isVideoTarget = target == "lock_video" || target == "home_video"
             val dOut = File(context.filesDir, "${pfx}depth.png")
             saveBitmap(fullMask, dOut)
+            if (isVideoTarget) {
+                val seqDir = getVideoFramesDir(context, target).apply { mkdirs() }
+                File(seqDir, "manual_override.flag").writeText("1")
+            }
 
             var newBg: Bitmap? = null
             if (!isVideoTarget) {
@@ -565,7 +685,24 @@ object DepthGenerator {
         return Pair(createSmartSaliencyMask(bitmap), true)
     }
 
-    private suspend fun runMlKitOnce(bitmap: Bitmap): Bitmap? =
+    private suspend fun runMlKitOnce(bitmap: Bitmap): Bitmap? {
+        val options = SubjectSegmenterOptions.Builder().enableForegroundConfidenceMask().build()
+        val segmenter = try {
+            SubjectSegmentation.getClient(options)
+        } catch (_: Throwable) {
+            return null
+        }
+        return try {
+            runMlKitWithClient(bitmap, segmenter)
+        } finally {
+            try { segmenter.close() } catch (_: Throwable) {}
+        }
+    }
+
+    private suspend fun runMlKitWithClient(
+        bitmap: Bitmap,
+        segmenter: com.google.mlkit.vision.segmentation.subject.SubjectSegmenter
+    ): Bitmap? =
         suspendCancellableCoroutine { cont ->
             val w = bitmap.width; val h = bitmap.height
             val mlScale = min(1f, 1024f / max(w, h))
@@ -573,17 +710,13 @@ object DepthGenerator {
             val mlBitmap = if (mlScale < 0.999f) Bitmap.createScaledBitmap(bitmap, mw, mh, true) else bitmap
 
             try {
-                val options = SubjectSegmenterOptions.Builder().enableForegroundConfidenceMask().build()
-                val segmenter = SubjectSegmentation.getClient(options)
                 val image = InputImage.fromBitmap(mlBitmap, 0)
-
                 segmenter.process(image)
                     .addOnSuccessListener { result ->
                         try {
                             val mask = result.foregroundConfidenceMask
                             if (mask == null) {
                                 if (mlBitmap !== bitmap) mlBitmap.recycle()
-                                segmenter.close()
                                 if (cont.isActive) cont.resume(null)
                                 return@addOnSuccessListener
                             }
@@ -599,9 +732,7 @@ object DepthGenerator {
                                 if (strong[i]) fgCount++
                             }
                             if (fgCount < mn / 200) {
-                                // Empty mask -> let smart saliency fallback handle it
                                 if (mlBitmap !== bitmap) mlBitmap.recycle()
-                                segmenter.close()
                                 if (cont.isActive) cont.resume(null)
                                 return@addOnSuccessListener
                             }
@@ -652,19 +783,18 @@ object DepthGenerator {
                                 }
                             }
                             val smallMask = Bitmap.createBitmap(mw, mh, Bitmap.Config.ARGB_8888).apply { setPixels(pixels, 0, mw, 0, 0, mw, mh) }
-                            val crispMask = if (mw != w || mh != h) { val up = Bitmap.createScaledBitmap(smallMask, w, h, true); smallMask.recycle(); up } else smallMask
                             if (mlBitmap !== bitmap) mlBitmap.recycle()
-                            segmenter.close()
-                            if (cont.isActive) cont.resume(crispMask)
+                            val finalMask = if (mw != w || mh != h) {
+                                Bitmap.createScaledBitmap(smallMask, w, h, true).also { smallMask.recycle() }
+                            } else smallMask
+                            if (cont.isActive) cont.resume(finalMask)
                         } catch (_: Throwable) {
                             if (mlBitmap !== bitmap) mlBitmap.recycle()
-                            segmenter.close()
                             if (cont.isActive) cont.resume(null)
                         }
                     }
                     .addOnFailureListener {
                         if (mlBitmap !== bitmap) mlBitmap.recycle()
-                        segmenter.close()
                         if (cont.isActive) cont.resume(null)
                     }
             } catch (_: Throwable) {
@@ -673,7 +803,6 @@ object DepthGenerator {
             }
         }
 
-    // On-Device Border-Contrast Saliency Auto-Segmentation (works offline & on non-GMS phones!)
     private fun createSmartSaliencyMask(bitmap: Bitmap): Bitmap {
         val w = bitmap.width; val h = bitmap.height
         val sw = min(240, w)
