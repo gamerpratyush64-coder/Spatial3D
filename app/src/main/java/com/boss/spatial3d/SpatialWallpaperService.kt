@@ -79,7 +79,7 @@ class SpatialWallpaperService : WallpaperService() {
         private fun setRenderBoost(boost: Boolean) {
             isTransitionBoosting = boost
             val sv = glSurfaceView ?: return
-            if (boost || !isOnDemandMode) {
+            if (boost || !isOnDemandMode || renderer.useVideoBg) {
                 sv.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
             } else {
                 sv.renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
@@ -232,9 +232,12 @@ class SpatialWallpaperService : WallpaperService() {
             }
             ContextCompat.registerReceiver(applicationContext, lockReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
 
+            val initPrefs = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
+            renderer.depthEffectEnabled = initPrefs.getBoolean("depth_effect_enabled", true)
+            renderer.preventVideoPause = initPrefs.getBoolean("prevent_video_pause", true)
             glSurfaceView = WallpaperGLSurfaceView(applicationContext).apply {
                 setEGLContextClientVersion(2)
-                preserveEGLContextOnPause = true
+                preserveEGLContextOnPause = initPrefs.getBoolean("preserve_egl_context", true)
                 setRenderer(renderer)
                 renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
             }
@@ -288,6 +291,9 @@ class SpatialWallpaperService : WallpaperService() {
                 renderer.useVideoBg = useVideo
                 renderer.useSeparateHomeVideo = prefs.getBoolean("use_separate_home_video", true)
                 renderer.useSeparateHome = prefs.getBoolean("use_separate_home", true)
+                renderer.depthEffectEnabled = prefs.getBoolean("depth_effect_enabled", true)
+                renderer.preventVideoPause = prefs.getBoolean("prevent_video_pause", true)
+                glSurfaceView?.preserveEGLContextOnPause = prefs.getBoolean("preserve_egl_context", true)
                 renderer.antiShimmerEnabled = antiShimmer
                 renderer.liteMaskRam = liteMask
                 snappyGyro = prefs.getBoolean("snappy_gyro", true)

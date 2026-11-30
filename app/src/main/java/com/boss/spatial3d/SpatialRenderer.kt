@@ -34,6 +34,8 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
     @Volatile var needsReload = true
     @Volatile var useVideoBg = false
     @Volatile var useSeparateHomeVideo = true
+    @Volatile var depthEffectEnabled = true
+    @Volatile var preventVideoPause = true
     @Volatile var isSurfaceVisible = true
     @Volatile private var videoNeedsRecover = false
     @Volatile var useSeparateHome = false
@@ -67,15 +69,19 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
     private var lockVideoTexId = 0
     private var lockVideoSurfaceTexture: SurfaceTexture? = null
     private var lockVideoSurface: Surface? = null
-    private var lockMediaPlayer: MediaPlayer? = null
     @Volatile private var lockVideoFrameAvailable = false
 
     private var homeVideoTexId = 0
     private var homeVideoSurfaceTexture: SurfaceTexture? = null
     private var homeVideoSurface: Surface? = null
-    private var homeMediaPlayer: MediaPlayer? = null
     @Volatile private var homeVideoFrameAvailable = false
-    private var activeVideoSlot = -1 // 0=lock, 1=home
+
+    private var activeMediaPlayer: MediaPlayer? = null
+    private var activeVideoSlot = -1 // -1=none, 0=lock, 1=home
+    private var isVideoPreparing = false
+    @Volatile private var lastVideoFrameArrivalMs = 0L
+    private var videoResumedAtMs = 0L
+    private var lastWatchdogRecoverMs = 0L
 
     private val videoMaskTextures = IntArray(2) // 0=lock_video_depth, 1=home_video_depth
     private var hasLockVideoMask = false
@@ -127,6 +133,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         uniform float uZoom;
         uniform float uOverlayAlpha;
         uniform float uAntiShimmer;
+        uniform float uDepthEnabled;
 
         varying vec2 vScreenUV;
 
@@ -156,8 +163,8 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             vec4 behindTex = texture2D(uBehind, ovUV);
             vec4 frontTex = texture2D(uFront, ovUV);
             vec3 fgColor = texture2D(uPhoto, fgUV).rgb;
-            float fgAlpha = sampleMaskAA(fgUV);
-            float shadowMask = texture2D(uMask, shadowUV).r;
+            float fgAlpha = (uDepthEnabled > 0.5) ? sampleMaskAA(fgUV) : 0.0;
+            float shadowMask = (uDepthEnabled > 0.5) ? texture2D(uMask, shadowUV).r : 0.0;
 
             float bAlpha = behindTex.a * uOverlayAlpha;
             vec3 midLayer = bgColor * (1.0 - bAlpha) + behindTex.rgb * uOverlayAlpha;
@@ -188,6 +195,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         uniform float uIntensity;
         uniform float uZoom;
         uniform float uClockAlpha;
+        uniform float uDepthEnabled;
 
         uniform float uTrans;
         uniform float uTransMode;
@@ -207,7 +215,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             vec3 bgColor = texture2D(uLockBg, bgUV).rgb;
             vec4 behindTex = texture2D(uLockBehind, ovUV);
             vec3 fgColor = texture2D(uLockPhoto, fgUV).rgb;
-            float fgAlpha = smoothstep(0.10, 0.90, texture2D(uLockMask, fgUV).r);
+            float fgAlpha = (uDepthEnabled > 0.5) ? smoothstep(0.10, 0.90, texture2D(uLockMask, fgUV).r) : 0.0;
 
             float bAlpha = behindTex.a * uClockAlpha;
             vec3 midLayer = bgColor * (1.0 - bAlpha) + behindTex.rgb * uClockAlpha;
@@ -224,7 +232,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             vec3 bgColor = texture2D(uHomeBg, bgUV).rgb;
             vec4 behindTex = texture2D(uHomeBehind, ovUV);
             vec3 fgColor = texture2D(uHomePhoto, fgUV).rgb;
-            float fgAlpha = smoothstep(0.10, 0.90, texture2D(uHomeMask, fgUV).r);
+            float fgAlpha = (uDepthEnabled > 0.5) ? smoothstep(0.10, 0.90, texture2D(uHomeMask, fgUV).r) : 0.0;
 
             float bAlpha = behindTex.a;
             vec3 midLayer = bgColor * (1.0 - bAlpha) + behindTex.rgb;
@@ -319,6 +327,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         uniform sampler2D uFrontOverlay;
         uniform sampler2D uVideoMask;
         uniform float uHasVideoMask;
+        uniform float uDepthEnabled;
         uniform float uAntiShimmer;
         uniform vec2 uScale;
         uniform vec2 uOffset;
@@ -361,8 +370,8 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             float bAlpha = behindTex.a * uClockAlpha;
             vec3 withBehind = vidColor * (1.0 - bAlpha) + behindTex.rgb * uClockAlpha;
 
-            // 2) Occlude Behind-Subject layer with the live video's foreground subject mask!
-            float fgAlpha = (uHasVideoMask > 0.5) ? sampleVideoMaskAA(vidUV) : 0.0;
+            // 2) Occlude Behind-Subject layer with the live video's foreground subject mask when 3D Depth Effect is ON!
+            float fgAlpha = (uDepthEnabled > 0.5 && uHasVideoMask > 0.5) ? sampleVideoMaskAA(vidUV) : 0.0;
             vec3 afterDepth = mix(withBehind, vidColor, fgAlpha);
 
             // 3) Draw In-Front Clock & Custom Text above the subject
@@ -404,6 +413,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         lockVideoSurfaceTexture = SurfaceTexture(lockVideoTexId).apply {
             setOnFrameAvailableListener {
                 lockVideoFrameAvailable = true
+                lastVideoFrameArrivalMs = SystemClock.uptimeMillis()
                 onRequestAnotherFrame?.invoke()
             }
         }
@@ -412,6 +422,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         homeVideoSurfaceTexture = SurfaceTexture(homeVideoTexId).apply {
             setOnFrameAvailableListener {
                 homeVideoFrameAvailable = true
+                lastVideoFrameArrivalMs = SystemClock.uptimeMillis()
                 onRequestAnotherFrame?.invoke()
             }
         }
@@ -428,60 +439,121 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
     }
 
     fun pauseVideo() {
-        activeVideoSlot = -1
-        try { if (lockMediaPlayer?.isPlaying == true) lockMediaPlayer?.pause() } catch (_: Throwable) {}
-        try { if (homeMediaPlayer?.isPlaying == true) homeMediaPlayer?.pause() } catch (_: Throwable) {}
+        try {
+            if (activeMediaPlayer?.isPlaying == true) activeMediaPlayer?.pause()
+        } catch (_: Throwable) {}
     }
 
     fun resumeVideo() {
         if (!useVideoBg || !isSurfaceVisible) return
-        if (videoNeedsRecover || (lockMediaPlayer == null && homeMediaPlayer == null)) {
+        val wantHome = shouldUseHomeVideoSlot()
+        val targetSlot = if (wantHome) 1 else 0
+
+        if (videoNeedsRecover || activeMediaPlayer == null || activeVideoSlot != targetSlot) {
             videoNeedsRecover = false
-            needsReload = true
-            onRequestAnotherFrame?.invoke()
+            startSingleSlotVideoPlayer(targetSlot)
             return
         }
-        val wantHome = (targetTransition > 0.5f && useSeparateHomeVideo && homeMediaPlayer != null) || lockMediaPlayer == null
-        syncActiveVideoPlayback(wantHome)
+
+        if (isVideoPreparing) return
+
+        try {
+            val mp = activeMediaPlayer
+            if (mp != null && !mp.isPlaying) {
+                mp.start()
+            }
+            videoResumedAtMs = SystemClock.uptimeMillis()
+            // Drain any stale frame sitting in SurfaceTexture BufferQueue so MediaCodec never blocks!
+            if (targetSlot == 1) {
+                try { homeVideoSurfaceTexture?.updateTexImage() } catch (_: Throwable) {}
+            } else {
+                try { lockVideoSurfaceTexture?.updateTexImage() } catch (_: Throwable) {}
+            }
+        } catch (_: Throwable) {
+            startSingleSlotVideoPlayer(targetSlot)
+        }
     }
 
     fun releaseVideo() {
-        try { lockMediaPlayer?.stop(); lockMediaPlayer?.release() } catch (_: Throwable) {}
-        try { homeMediaPlayer?.stop(); homeMediaPlayer?.release() } catch (_: Throwable) {}
-        lockMediaPlayer = null
-        homeMediaPlayer = null
+        try { activeMediaPlayer?.stop() } catch (_: Throwable) {}
+        try { activeMediaPlayer?.release() } catch (_: Throwable) {}
+        activeMediaPlayer = null
         activeVideoSlot = -1
+        isVideoPreparing = false
         videoNeedsRecover = false
     }
 
-    private fun syncActiveVideoPlayback(wantHome: Boolean) {
-        if (!isSurfaceVisible) return
-        val targetSlot = if (wantHome && homeMediaPlayer != null) 1 else 0
-        val activePlayer = if (targetSlot == 1) homeMediaPlayer else lockMediaPlayer
-        val otherPlayer = if (targetSlot == 1) lockMediaPlayer else homeMediaPlayer
+    private fun shouldUseHomeVideoSlot(): Boolean {
+        val homeFile = File(context.filesDir, "home_video.mp4")
+        val lockFile = File(context.filesDir, "bg_video.mp4")
+        val onHome = targetTransition > 0.5f
+        return (onHome && useSeparateHomeVideo && homeFile.exists()) || (!lockFile.exists() && homeFile.exists())
+    }
 
-        try {
-            if (otherPlayer?.isPlaying == true) otherPlayer.pause()
-        } catch (_: Throwable) {}
+    private fun startSingleSlotVideoPlayer(slot: Int) {
+        releaseVideo()
+        val lockFile = File(context.filesDir, "bg_video.mp4")
+        val homeFile = File(context.filesDir, "home_video.mp4")
 
-        if (activePlayer == null) {
-            videoNeedsRecover = true
-            needsReload = true
-            onRequestAnotherFrame?.invoke()
+        val chosenSlot = if (slot == 1 && homeFile.exists()) 1 else if (lockFile.exists()) 0 else if (homeFile.exists()) 1 else -1
+        if (chosenSlot == -1 || lockVideoSurface == null) {
+            useVideoBg = false
+            loadTextures()
             return
         }
 
+        val videoFile = if (chosenSlot == 1) homeFile else lockFile
+        val targetSurface = if (chosenSlot == 1) (homeVideoSurface ?: lockVideoSurface) else lockVideoSurface
+        if (targetSurface == null) return
+
+        // Drain any leftover buffer before attaching new MediaPlayer
+        if (chosenSlot == 1) {
+            try { homeVideoSurfaceTexture?.updateTexImage() } catch (_: Throwable) {}
+        } else {
+            try { lockVideoSurfaceTexture?.updateTexImage() } catch (_: Throwable) {}
+        }
+
+        activeVideoSlot = chosenSlot
+        isVideoPreparing = true
+        videoResumedAtMs = SystemClock.uptimeMillis()
+
         try {
-            if (!activePlayer.isPlaying) {
-                activePlayer.start()
+            activeMediaPlayer = MediaPlayer().apply {
+                setDataSource(videoFile.absolutePath)
+                setSurface(targetSurface)
+                isLooping = true
+                setVolume(0f, 0f)
+                setOnVideoSizeChangedListener { _, vw, vh ->
+                    if (vw > 0 && vh > 0) {
+                        if (chosenSlot == 1) { homeVideoW = vw; homeVideoH = vh }
+                        else { lockVideoW = vw; lockVideoH = vh }
+                    }
+                }
+                setOnErrorListener { _, _, _ ->
+                    isVideoPreparing = false
+                    videoNeedsRecover = true
+                    onRequestAnotherFrame?.invoke()
+                    true
+                }
+                setOnPreparedListener { mp ->
+                    isVideoPreparing = false
+                    videoResumedAtMs = SystemClock.uptimeMillis()
+                    lastVideoFrameArrivalMs = SystemClock.uptimeMillis()
+                    try {
+                        if (isSurfaceVisible) mp.start()
+                    } catch (_: Throwable) {
+                        videoNeedsRecover = true
+                    }
+                    onRequestAnotherFrame?.invoke()
+                }
+                prepareAsync()
             }
-            activeVideoSlot = targetSlot
         } catch (_: Throwable) {
-            // Hardware video decoder was reclaimed by another foreground app -> rebuild cleanly on next frame!
+            isVideoPreparing = false
+            activeMediaPlayer = null
             activeVideoSlot = -1
-            videoNeedsRecover = true
-            needsReload = true
-            onRequestAnotherFrame?.invoke()
+            useVideoBg = false
+            loadTextures()
         }
     }
 
@@ -516,31 +588,44 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
         val effectiveZoom = (1.0f + intensity * 1.45f).coerceIn(1.02f, 1.09f)
 
-        if (useVideoBg && (videoNeedsRecover || (lockMediaPlayer == null && homeMediaPlayer == null))) {
-            videoNeedsRecover = false
-            setupVideoPlayer()
-        }
+        if (useVideoBg) {
+            val wantHome = shouldUseHomeVideoSlot()
+            val desiredSlot = if (wantHome) 1 else 0
 
-        if (useVideoBg && (lockMediaPlayer != null || homeMediaPlayer != null)) {
-            val vidOnHome = targetTransition > 0.5f
-            val useHomeSlot = (vidOnHome && useSeparateHomeVideo && homeMediaPlayer != null) || lockMediaPlayer == null
-            val activeMp = if (useHomeSlot) homeMediaPlayer else lockMediaPlayer
-            val needsStart = isSurfaceVisible && (
-                (useHomeSlot && activeVideoSlot != 1) ||
-                    (!useHomeSlot && activeVideoSlot != 0) ||
-                    (try { activeMp?.isPlaying == false } catch (_: Throwable) { true })
-                )
-            if (needsStart) {
-                syncActiveVideoPlayback(useHomeSlot)
+            if (isSurfaceVisible) {
+                if (videoNeedsRecover || activeMediaPlayer == null || activeVideoSlot != desiredSlot) {
+                    videoNeedsRecover = false
+                    startSingleSlotVideoPlayer(desiredSlot)
+                } else if (!isVideoPreparing) {
+                    val isPlayingNow = try { activeMediaPlayer?.isPlaying == true } catch (_: Throwable) { false }
+                    if (!isPlayingNow) {
+                        try {
+                            activeMediaPlayer?.start()
+                            videoResumedAtMs = nowMs
+                        } catch (_: Throwable) {
+                            startSingleSlotVideoPlayer(desiredSlot)
+                        }
+                    } else if (
+                        preventVideoPause &&
+                        (nowMs - videoResumedAtMs) > 650L &&
+                        (nowMs - lastVideoFrameArrivalMs) > 650L &&
+                        (nowMs - lastWatchdogRecoverMs) > 1800L
+                    ) {
+                        // Frame-Heartbeat Watchdog: MediaCodec stalled after app exit/unlock -> rebuild cleanly!
+                        lastWatchdogRecoverMs = nowMs
+                        startSingleSlotVideoPlayer(desiredSlot)
+                    }
+                }
             }
 
-            if (lockVideoFrameAvailable) {
-                try { lockVideoSurfaceTexture?.updateTexImage() } catch (_: Exception) {}
-                lockVideoFrameAvailable = false
-            }
-            if (homeVideoFrameAvailable) {
-                try { homeVideoSurfaceTexture?.updateTexImage() } catch (_: Exception) {}
+            // Always drain the active SurfaceTexture every frame so BufferQueue never stalls!
+            val useHomeSlot = activeVideoSlot == 1
+            if (useHomeSlot) {
+                try { homeVideoSurfaceTexture?.updateTexImage() } catch (_: Throwable) {}
                 homeVideoFrameAvailable = false
+            } else {
+                try { lockVideoSurfaceTexture?.updateTexImage() } catch (_: Throwable) {}
+                lockVideoFrameAvailable = false
             }
 
             val curTexId = if (useHomeSlot) homeVideoTexId else lockVideoTexId
@@ -548,6 +633,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             val curH = if (useHomeSlot) homeVideoH else lockVideoH
             val crop = (if (useHomeSlot) homeVideoCrop else lockVideoCrop).clamped(curW, curH, screenRatio)
             val curRatio = crop.effectiveRatio(curW, curH)
+            val vidOnHome = targetTransition > 0.5f
 
             GLES20.glUseProgram(videoProgram)
             val scaleX = if (curRatio > screenRatio) screenRatio / curRatio else 1f
@@ -584,6 +670,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, curMaskTex)
             GLES20.glUniform1i(GLES20.glGetUniformLocation(videoProgram, "uVideoMask"), 3)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uHasVideoMask"), if (hasCurMask) 1f else 0f)
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uDepthEnabled"), if (depthEffectEnabled) 1f else 0f)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uAntiShimmer"), if (antiShimmerEnabled) 1f else 0f)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
             return
@@ -623,6 +710,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             GLES20.glUniform1f(GLES20.glGetUniformLocation(dualProgram, "uTransZoom"), transitionConfig.zoomAmount)
             GLES20.glUniform2f(GLES20.glGetUniformLocation(dualProgram, "uTransSlide"), transitionConfig.slideX, transitionConfig.slideY)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(dualProgram, "uTransBlur"), transitionConfig.blurStrength)
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(dualProgram, "uDepthEnabled"), if (depthEffectEnabled) 1f else 0f)
 
             bindTex(dualProgram, 0, lockTextures[0], "uLockBg")
             bindTex(dualProgram, 1, lockTextures[1], "uLockPhoto")
@@ -658,6 +746,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         GLES20.glUniform1f(GLES20.glGetUniformLocation(singleProgram, "uZoom"), effectiveZoom)
         GLES20.glUniform1f(GLES20.glGetUniformLocation(singleProgram, "uOverlayAlpha"), ovAlpha)
         GLES20.glUniform1f(GLES20.glGetUniformLocation(singleProgram, "uAntiShimmer"), if (antiShimmerEnabled) 1f else 0f)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(singleProgram, "uDepthEnabled"), if (depthEffectEnabled) 1f else 0f)
 
         bindTex(singleProgram, 0, bg, "uBg")
         bindTex(singleProgram, 1, photo, "uPhoto")
@@ -686,66 +775,11 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
     }
 
     private fun setupVideoPlayer() {
-        releaseVideo()
-        val lockFile = File(context.filesDir, "bg_video.mp4")
-        val homeFile = File(context.filesDir, "home_video.mp4")
-        if ((!lockFile.exists() && !homeFile.exists()) || lockVideoSurface == null) {
-            useVideoBg = false
-            loadTextures()
-            return
-        }
-
-        if (lockFile.exists()) {
-            try {
-                lockMediaPlayer = MediaPlayer().apply {
-                    setDataSource(lockFile.absolutePath)
-                    setSurface(lockVideoSurface)
-                    isLooping = true
-                    setVolume(0f, 0f)
-                    setOnVideoSizeChangedListener { _, vw, vh -> if (vw > 0 && vh > 0) { lockVideoW = vw; lockVideoH = vh } }
-                    setOnErrorListener { _, _, _ ->
-                        videoNeedsRecover = true
-                        needsReload = true
-                        true
-                    }
-                    prepare()
-                }
-            } catch (_: Throwable) {
-                lockMediaPlayer = null
-            }
-        }
-
-        if (useSeparateHomeVideo && homeFile.exists() && homeVideoSurface != null) {
-            try {
-                homeMediaPlayer = MediaPlayer().apply {
-                    setDataSource(homeFile.absolutePath)
-                    setSurface(homeVideoSurface)
-                    isLooping = true
-                    setVolume(0f, 0f)
-                    setOnVideoSizeChangedListener { _, vw, vh -> if (vw > 0 && vh > 0) { homeVideoW = vw; homeVideoH = vh } }
-                    setOnErrorListener { _, _, _ ->
-                        videoNeedsRecover = true
-                        needsReload = true
-                        true
-                    }
-                    prepare()
-                }
-            } catch (_: Throwable) {
-                homeMediaPlayer = null
-            }
-        }
-
-        if (lockMediaPlayer == null && homeMediaPlayer == null) {
-            useVideoBg = false
-            loadTextures()
-            return
-        }
-
         lockVideoCrop = VideoCropConfig.load(context, "lock")
         homeVideoCrop = VideoCropConfig.load(context, "home")
         loadVideoMasks()
-        val wantHome = (targetTransition > 0.5f && useSeparateHomeVideo && homeMediaPlayer != null) || lockMediaPlayer == null
-        syncActiveVideoPlayback(wantHome)
+        val wantHome = shouldUseHomeVideoSlot()
+        startSingleSlotVideoPlayer(if (wantHome) 1 else 0)
     }
 
     private fun loadVideoMasks() {

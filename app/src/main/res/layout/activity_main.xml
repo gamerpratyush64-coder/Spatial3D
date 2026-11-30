@@ -79,7 +79,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="v4.9.8"
+                        android:text="Spatial3D v5"
                         android:textColor="#A0ABC0"
                         android:textSize="12sp"
                         android:textStyle="bold" />
@@ -689,6 +689,56 @@
                     android:progress="45"
                     android:progressTint="#E8A87C"
                     android:thumbTint="#FFFFFF" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginTop="10dp"
+                    android:layout_marginBottom="8dp"
+                    android:background="#262832" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <ImageView
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:layout_marginEnd="10dp"
+                        android:src="@drawable/ic_oos_behind"
+                        app:tint="#D0BCFF" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="3D Depth Effect"
+                            android:textColor="#FFFFFF"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Clock &amp; text tuck behind subject"
+                            android:textColor="#A0ABC0"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/switchMainDepthEffect"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:checked="true" />
+                </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
@@ -698,7 +748,7 @@
             android:layout_marginTop="14dp"
             android:layout_marginBottom="10dp"
             android:gravity="center"
-            android:text="Spatial3D v4.9.8 • Developed by dev.pr@tyush.404"
+            android:text="Spatial3D v5.0 • Developed by dev.pr@tyush.404"
             android:textColor="#6B7280"
             android:textSize="11sp" />
     </LinearLayout>

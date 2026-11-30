@@ -55,6 +55,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var recentsContainer: LinearLayout
     private lateinit var tvIntensityValue: TextView
     private lateinit var intensitySeek: SeekBar
+    private lateinit var switchMainDepthEffect: SwitchMaterial
 
     private var pendingPickTarget = "lock"
 
@@ -181,8 +182,13 @@ class MainActivity : AppCompatActivity() {
         recentsContainer = findViewById(R.id.recentsContainer)
         tvIntensityValue = findViewById(R.id.tvIntensityValue)
         intensitySeek = findViewById(R.id.intensitySeek)
+        switchMainDepthEffect = findViewById(R.id.switchMainDepthEffect)
 
         val prefs = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
+        switchMainDepthEffect.isChecked = prefs.getBoolean("depth_effect_enabled", true)
+        switchMainDepthEffect.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean("depth_effect_enabled", checked).apply()
+        }
         val savedProgress = prefs.getInt("intensity_progress", 45)
         intensitySeek.progress = savedProgress
         tvIntensityValue.text = "$savedProgress%"
@@ -272,6 +278,9 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         AppThemeConfig.applyToActivity(this)
         LockOverlayService.sync(this)
+        if (::switchMainDepthEffect.isInitialized) {
+            switchMainDepthEffect.isChecked = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).getBoolean("depth_effect_enabled", true)
+        }
         loadBothPreviews()
         updateDualModeBadge()
         updateTransitionBadge()
@@ -288,11 +297,16 @@ class MainActivity : AppCompatActivity() {
 
         val infoText = TextView(this).apply {
             text = """
-                Spatial3D • Version 4.9.8
+                Spatial3D • Version 5.0
                 Developer: dev.pr@tyush.404
                 Engine: OpenGL ES 2.0 + ONNX Neural AI (RMBG-1.4 & MI-GAN)
 
-                ━━ v4.9.8 (Current) ━━
+                ━━ v5.0 (Current) ━━
+                • Fixed Live Video wallpaper freezing on Homescreen after unlocking or backing out of apps: replaced dual competing decoders with a single active MediaPlayer + instant slot switcher, unconditional SurfaceTexture buffer draining, and a 650ms Frame-Heartbeat Watchdog
+                • Added global 3D Depth Effect ON / OFF toggle (works across both Static 3D and Live Video wallpapers)
+                • Redesigned Live Video Settings UI for Spatial3D v5 with Material You / OOS 17 section cards (ACTIVE VIDEO SLOTS, ENGINE & PAUSE FIXES, AI & VISUALS) and bottom Cancel / Save & Apply pill bar while keeping all OOS 17 icons
+
+                ━━ v4.9.8 ━━
                 • Fixed Live Video wallpaper staying paused/frozen when backing out of apps
                 • Enabled preserveEGLContextOnPause, GL-thread-safe video resume, activeVideoSlot reset on pause, and automatic MediaPlayer decoder recovery if another app reclaimed the hardware video decoder
 
