@@ -255,7 +255,9 @@ class SpatialWallpaperService : WallpaperService() {
             val hd = File(dir, "home_depth.png").lastModified()
             val hb = File(dir, "home_bg.png").lastModified()
             val v = File(dir, "bg_video.mp4").lastModified()
-            return "$useVideo|$antiShimmer|$liteMask|$lowRam|$resScalePct|$useSeparateHome|$p|$d|$b|$hp|$hd|$hb|$v"
+            val hv = File(dir, "home_video.mp4").lastModified()
+            val sepVid = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).getBoolean("use_separate_home_video", true)
+            return "$useVideo|$sepVid|$antiShimmer|$liteMask|$lowRam|$resScalePct|$useSeparateHome|$p|$d|$b|$hp|$hd|$hb|$v|$hv"
         }
 
         private fun computeOverlaySignature(): String {
@@ -279,6 +281,7 @@ class SpatialWallpaperService : WallpaperService() {
                 val antiShimmer = prefs.getBoolean("anti_shimmer", true)
                 val liteMask = prefs.getBoolean("lite_mask_ram", true)
                 renderer.useVideoBg = useVideo
+                renderer.useSeparateHomeVideo = prefs.getBoolean("use_separate_home_video", true)
                 renderer.useSeparateHome = prefs.getBoolean("use_separate_home", true)
                 renderer.antiShimmerEnabled = antiShimmer
                 renderer.liteMaskRam = liteMask

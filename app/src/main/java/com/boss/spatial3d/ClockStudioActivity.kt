@@ -492,7 +492,9 @@ class ClockStudioActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             val useVideo = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).getBoolean("use_video_bg", false)
-            val videoFile = java.io.File(filesDir, "bg_video.mp4")
+            val lockVid = java.io.File(filesDir, "bg_video.mp4")
+            val homeVid = java.io.File(filesDir, "home_video.mp4")
+            val videoFile = if (targetMode == "home" && homeVid.exists()) homeVid else if (lockVid.exists()) lockVid else homeVid
             if (useVideo && videoFile.exists()) {
                 val frame = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     try {

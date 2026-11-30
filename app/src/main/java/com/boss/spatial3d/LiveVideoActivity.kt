@@ -1,0 +1,383 @@
+package com.boss.spatial3d
+
+import android.app.WallpaperManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Matrix
+import android.graphics.SurfaceTexture
+import android.media.MediaMetadataRetriever
+import android.media.MediaPlayer
+import android.os.Bundle
+import android.view.Surface
+import android.view.TextureView
+import android.view.View
+import android.widget.ImageView
+import android.widget.ProgressBar
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.switchmaterial.SwitchMaterial
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+
+class LiveVideoActivity : AppCompatActivity() {
+
+    private lateinit var ivLockThumb: ImageView
+    private lateinit var ivHomeThumb: ImageView
+    private lateinit var tvLockSurface: TextureView
+    private lateinit var tvHomeSurface: TextureView
+    private lateinit var lockEmptyHint: TextView
+    private lateinit var homeEmptyHint: TextView
+    private lateinit var lockProgress: ProgressBar
+    private lateinit var homeProgress: ProgressBar
+    private lateinit var btnClearLock: TextView
+    private lateinit var btnClearHome: TextView
+    private lateinit var tvLockMeta: TextView
+    private lateinit var tvLiveModeBadge: TextView
+    private lateinit var switchDualLive: SwitchMaterial
+    private lateinit var tvDualHint: TextView
+
+    private var pendingTarget = "lock"
+    private var previewPlayer: MediaPlayer? = null
+    private var previewSurface: Surface? = null
+    private var activePreviewTarget = "lock"
+
+    private val pickVideo = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            val target = pendingTarget
+            val pb = if (target == "home") homeProgress else lockProgress
+            pb.visibility = View.VISIBLE
+            lifecycleScope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        val outFile = File(filesDir, if (target == "home") "home_video.mp4" else "bg_video.mp4")
+                        contentResolver.openInputStream(uri)?.use { input ->
+                            FileOutputStream(outFile).use { output -> input.copyTo(output) }
+                        }
+                        // If first time picking Lock and Home video doesn't exist yet, mirror cleanly
+                        val otherFile = File(filesDir, if (target == "home") "bg_video.mp4" else "home_video.mp4")
+                        if (!otherFile.exists() && outFile.exists()) {
+                            outFile.copyTo(otherFile, overwrite = true)
+                        }
+                    }
+                    val prefs = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).edit()
+                        .putBoolean("use_video_bg", true)
+                    if (target == "home") prefs.putBoolean("use_separate_home_video", true)
+                    prefs.apply()
+
+                    activePreviewTarget = target
+                    refreshCardsAndPreview()
+                    Toast.makeText(
+                        this@LiveVideoActivity,
+                        if (target == "home") "Home Live Video ready!" else "Lock Live Video ready!",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } catch (e: Throwable) {
+                    Toast.makeText(this@LiveVideoActivity, "Video Error: ${e.message}", Toast.LENGTH_LONG).show()
+                } finally {
+                    pb.visibility = View.GONE
+                }
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_live_video)
+
+        ivLockThumb = findViewById(R.id.ivLockVideoThumb)
+        ivHomeThumb = findViewById(R.id.ivHomeVideoThumb)
+        tvLockSurface = findViewById(R.id.tvLockVideoSurface)
+        tvHomeSurface = findViewById(R.id.tvHomeVideoSurface)
+        lockEmptyHint = findViewById(R.id.lockVideoEmptyHint)
+        homeEmptyHint = findViewById(R.id.homeVideoEmptyHint)
+        lockProgress = findViewById(R.id.lockVideoProgress)
+        homeProgress = findViewById(R.id.homeVideoProgress)
+        btnClearLock = findViewById(R.id.btnClearLockVideo)
+        btnClearHome = findViewById(R.id.btnClearHomeVideo)
+        tvLockMeta = findViewById(R.id.tvLockVideoMeta)
+        tvLiveModeBadge = findViewById(R.id.tvLiveModeBadge)
+        switchDualLive = findViewById(R.id.switchDualLiveVideo)
+        tvDualHint = findViewById(R.id.tvDualVideoHint)
+
+        findViewById<MaterialButton>(R.id.btnLiveBack).setOnClickListener { finish() }
+
+        val launchLockPicker = View.OnClickListener {
+            pendingTarget = "lock"
+            pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+        }
+        val launchHomePicker = View.OnClickListener {
+            pendingTarget = "home"
+            pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+        }
+
+        findViewById<TextView>(R.id.btnPickLockVideoPill).setOnClickListener(launchLockPicker)
+        findViewById<TextView>(R.id.btnPickHomeVideoPill).setOnClickListener(launchHomePicker)
+
+        // Tapping preview switches live playback between Lock and Home (or opens picker if empty)
+        findViewById<MaterialCardView>(R.id.cardLockVideo).setOnClickListener {
+            if (File(filesDir, "bg_video.mp4").exists()) {
+                activePreviewTarget = "lock"
+                startLiveCardPreview()
+            } else {
+                launchLockPicker.onClick(it)
+            }
+        }
+        findViewById<MaterialCardView>(R.id.cardHomeVideo).setOnClickListener {
+            if (File(filesDir, "home_video.mp4").exists()) {
+                activePreviewTarget = "home"
+                startLiveCardPreview()
+            } else {
+                launchHomePicker.onClick(it)
+            }
+        }
+
+        btnClearLock.setOnClickListener {
+            releasePreviewPlayer()
+            File(filesDir, "bg_video.mp4").delete()
+            refreshCardsAndPreview()
+            Toast.makeText(this, "Lock video cleared", Toast.LENGTH_SHORT).show()
+        }
+        btnClearHome.setOnClickListener {
+            releasePreviewPlayer()
+            File(filesDir, "home_video.mp4").delete()
+            refreshCardsAndPreview()
+            Toast.makeText(this, "Home video cleared", Toast.LENGTH_SHORT).show()
+        }
+
+        findViewById<TextView>(R.id.btnLiveHomeTextPill).setOnClickListener {
+            getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).edit().putBoolean("use_video_bg", true).apply()
+            startActivity(Intent(this, ClockStudioActivity::class.java).apply { putExtra("target", "home") })
+        }
+
+        findViewById<MaterialCardView>(R.id.cardLiveClockStudio).setOnClickListener {
+            getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).edit().putBoolean("use_video_bg", true).apply()
+            startActivity(Intent(this, ClockStudioActivity::class.java).apply { putExtra("target", "lock") })
+        }
+
+        findViewById<MaterialCardView>(R.id.cardLiveMirror).setOnClickListener {
+            val lockFile = File(filesDir, "bg_video.mp4")
+            if (!lockFile.exists()) {
+                Toast.makeText(this, "Pick a Lock Video first", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            lifecycleScope.launch {
+                withContext(Dispatchers.IO) {
+                    lockFile.copyTo(File(filesDir, "home_video.mp4"), overwrite = true)
+                }
+                refreshCardsAndPreview()
+                Toast.makeText(this@LiveVideoActivity, "Mirrored Lock Video → Home Video!", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        val prefs = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
+        switchDualLive.isChecked = prefs.getBoolean("use_separate_home_video", true)
+        updateDualHint(switchDualLive.isChecked)
+        switchDualLive.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean("use_separate_home_video", checked).apply()
+            updateDualHint(checked)
+        }
+
+        findViewById<MaterialButton>(R.id.btnApplyLiveVideo).setOnClickListener { applyLiveVideoWallpaper() }
+
+        findViewById<MaterialButton>(R.id.btnSwitchToStatic).setOnClickListener {
+            prefs.edit().putBoolean("use_video_bg", false).apply()
+            Toast.makeText(this, "Switched back to Static 3D Wallpaper", Toast.LENGTH_SHORT).show()
+            finish()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        AppThemeConfig.applyToActivity(this)
+        refreshCardsAndPreview()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        releasePreviewPlayer()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        releasePreviewPlayer()
+    }
+
+    private fun updateDualHint(dualOn: Boolean) {
+        tvDualHint.text = if (dualOn) {
+            "ON: Plays different looping videos on Lockscreen and Homescreen (only 1 decoder active at a time)."
+        } else {
+            "OFF: Plays your Lock Video continuously on both Lockscreen and Homescreen."
+        }
+    }
+
+    private fun refreshCardsAndPreview() {
+        val lockFile = File(filesDir, "bg_video.mp4")
+        val homeFile = File(filesDir, "home_video.mp4")
+        val isVideoActive = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).getBoolean("use_video_bg", false)
+        tvLiveModeBadge.text = if (isVideoActive) "Active" else "Video"
+
+        lifecycleScope.launch {
+            val lockInfo = withContext(Dispatchers.IO) { extractVideoThumbAndMeta(lockFile) }
+            val homeInfo = withContext(Dispatchers.IO) { extractVideoThumbAndMeta(homeFile) }
+
+            if (lockInfo != null) {
+                ivLockThumb.setImageBitmap(lockInfo.first)
+                lockEmptyHint.visibility = View.GONE
+                btnClearLock.visibility = View.VISIBLE
+                tvLockMeta.text = "▶ ${lockInfo.second}"
+                tvLockMeta.visibility = View.VISIBLE
+            } else {
+                ivLockThumb.setImageDrawable(null)
+                lockEmptyHint.visibility = View.VISIBLE
+                btnClearLock.visibility = View.GONE
+                tvLockMeta.visibility = View.GONE
+            }
+
+            if (homeInfo != null) {
+                ivHomeThumb.setImageBitmap(homeInfo.first)
+                homeEmptyHint.visibility = View.GONE
+                btnClearHome.visibility = View.VISIBLE
+            } else {
+                ivHomeThumb.setImageDrawable(null)
+                homeEmptyHint.visibility = View.VISIBLE
+                btnClearHome.visibility = View.GONE
+            }
+
+            startLiveCardPreview()
+        }
+    }
+
+    private fun extractVideoThumbAndMeta(file: File): Pair<Bitmap, String>? {
+        if (!file.exists() || file.length() < 1024L) return null
+        val mmr = MediaMetadataRetriever()
+        return try {
+            mmr.setDataSource(file.absolutePath)
+            val frame = mmr.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: return null
+            val durMs = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            val secs = (durMs / 1000L).coerceAtLeast(1L)
+            Pair(frame, "${secs}s")
+        } catch (_: Throwable) {
+            null
+        } finally {
+            try { mmr.release() } catch (_: Throwable) {}
+        }
+    }
+
+    private fun startLiveCardPreview() {
+        releasePreviewPlayer()
+        val lockFile = File(filesDir, "bg_video.mp4")
+        val homeFile = File(filesDir, "home_video.mp4")
+
+        val chosenTarget = when {
+            activePreviewTarget == "home" && homeFile.exists() -> "home"
+            lockFile.exists() -> "lock"
+            homeFile.exists() -> "home"
+            else -> {
+                tvLockSurface.visibility = View.GONE
+                tvHomeSurface.visibility = View.GONE
+                return
+            }
+        }
+        val videoFile = if (chosenTarget == "home") homeFile else lockFile
+        val targetView = if (chosenTarget == "home") tvHomeSurface else tvLockSurface
+        val otherView = if (chosenTarget == "home") tvLockSurface else tvHomeSurface
+
+        otherView.visibility = View.GONE
+        targetView.visibility = View.VISIBLE
+
+        fun bindAndPlay(st: SurfaceTexture) {
+            releasePreviewPlayer()
+            try {
+                val s = Surface(st)
+                previewSurface = s
+                previewPlayer = MediaPlayer().apply {
+                    setDataSource(videoFile.absolutePath)
+                    setSurface(s)
+                    isLooping = true
+                    setVolume(0f, 0f)
+                    setOnVideoSizeChangedListener { _, vw, vh ->
+                        applyCenterCropTransform(targetView, vw, vh)
+                    }
+                    setOnPreparedListener { mp -> mp.start() }
+                    prepareAsync()
+                }
+            } catch (_: Throwable) {
+                targetView.visibility = View.GONE
+            }
+        }
+
+        if (targetView.isAvailable && targetView.surfaceTexture != null) {
+            bindAndPlay(targetView.surfaceTexture!!)
+        } else {
+            targetView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
+                    bindAndPlay(surface)
+                }
+                override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {}
+                override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+                    releasePreviewPlayer()
+                    return true
+                }
+                override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
+            }
+        }
+    }
+
+    private fun applyCenterCropTransform(view: TextureView, videoW: Int, videoH: Int) {
+        val vw = view.width.toFloat()
+        val vh = view.height.toFloat()
+        if (vw <= 0f || vh <= 0f || videoW <= 0 || videoH <= 0) return
+        val videoRatio = videoW.toFloat() / videoH.toFloat()
+        val viewRatio = vw / vh
+        var sx = 1f
+        var sy = 1f
+        if (videoRatio > viewRatio) sx = videoRatio / viewRatio else sy = viewRatio / videoRatio
+        val m = Matrix()
+        m.setScale(sx, sy, vw * 0.5f, vh * 0.5f)
+        view.setTransform(m)
+    }
+
+    private fun releasePreviewPlayer() {
+        try { previewPlayer?.stop() } catch (_: Throwable) {}
+        try { previewPlayer?.release() } catch (_: Throwable) {}
+        previewPlayer = null
+        try { previewSurface?.release() } catch (_: Throwable) {}
+        previewSurface = null
+    }
+
+    private fun applyLiveVideoWallpaper() {
+        val lockExists = File(filesDir, "bg_video.mp4").exists()
+        val homeExists = File(filesDir, "home_video.mp4").exists()
+        if (!lockExists && !homeExists) {
+            Toast.makeText(this, "Pick at least one Lock or Home video first!", Toast.LENGTH_SHORT).show()
+            return
+        }
+        getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).edit()
+            .putBoolean("use_video_bg", true)
+            .putBoolean("use_separate_home_video", switchDualLive.isChecked)
+            .apply()
+
+        try {
+            val intent = Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).apply {
+                putExtra(
+                    WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
+                    ComponentName(this@LiveVideoActivity, SpatialWallpaperService::class.java)
+                )
+            }
+            startActivity(intent)
+        } catch (_: Exception) {
+            try { startActivity(Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER)) } catch (_: Exception) {}
+        }
+    }
+}

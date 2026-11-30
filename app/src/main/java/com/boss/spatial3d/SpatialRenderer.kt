@@ -33,6 +33,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
     @Volatile var zoom = 1.05f
     @Volatile var needsReload = true
     @Volatile var useVideoBg = false
+    @Volatile var useSeparateHomeVideo = true
     @Volatile var useSeparateHome = false
     @Volatile var antiShimmerEnabled = true
     @Volatile var liteMaskRam = true
@@ -61,16 +62,24 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
     private var hasLockTextures = false
     private var hasHomeTextures = false
 
-    private var videoTexId = 0
-    private var videoSurfaceTexture: SurfaceTexture? = null
-    private var videoSurface: Surface? = null
-    private var mediaPlayer: MediaPlayer? = null
-    @Volatile private var videoFrameAvailable = false
+    private var lockVideoTexId = 0
+    private var lockVideoSurfaceTexture: SurfaceTexture? = null
+    private var lockVideoSurface: Surface? = null
+    private var lockMediaPlayer: MediaPlayer? = null
+    @Volatile private var lockVideoFrameAvailable = false
+
+    private var homeVideoTexId = 0
+    private var homeVideoSurfaceTexture: SurfaceTexture? = null
+    private var homeVideoSurface: Surface? = null
+    private var homeMediaPlayer: MediaPlayer? = null
+    @Volatile private var homeVideoFrameAvailable = false
+    private var activeVideoSlot = -1 // 0=lock, 1=home
 
     private var screenRatio = 0.46f
     private var lockRatio = 0.46f
     private var homeRatio = 0.46f
-    private var videoRatio = 0.46f
+    private var lockVideoRatio = 0.46f
+    private var homeVideoRatio = 0.46f
     private var lastTimeKey = ""
 
     private val quadVertices: FloatBuffer = ByteBuffer.allocateDirect(16 * 4)
@@ -335,22 +344,33 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         GLES20.glGenTextures(5, lockTextures, 0)
         GLES20.glGenTextures(5, homeTextures, 0)
 
-        val vTex = IntArray(1)
-        GLES20.glGenTextures(1, vTex, 0)
-        videoTexId = vTex[0]
-        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, videoTexId)
-        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
-        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
-        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
-        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        val vTex = IntArray(2)
+        GLES20.glGenTextures(2, vTex, 0)
+        lockVideoTexId = vTex[0]
+        homeVideoTexId = vTex[1]
+        for (tid in vTex) {
+            GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, tid)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        }
 
-        videoSurfaceTexture = SurfaceTexture(videoTexId).apply {
+        lockVideoSurfaceTexture = SurfaceTexture(lockVideoTexId).apply {
             setOnFrameAvailableListener {
-                videoFrameAvailable = true
+                lockVideoFrameAvailable = true
                 onRequestAnotherFrame?.invoke()
             }
         }
-        videoSurface = Surface(videoSurfaceTexture)
+        lockVideoSurface = Surface(lockVideoSurfaceTexture)
+
+        homeVideoSurfaceTexture = SurfaceTexture(homeVideoTexId).apply {
+            setOnFrameAvailableListener {
+                homeVideoFrameAvailable = true
+                onRequestAnotherFrame?.invoke()
+            }
+        }
+        homeVideoSurface = Surface(homeVideoSurfaceTexture)
         lastFrameMs = SystemClock.uptimeMillis()
         needsReload = true
         needsClockRedraw = true
@@ -362,9 +382,36 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         needsClockRedraw = true
     }
 
-    fun pauseVideo() { try { if (mediaPlayer?.isPlaying == true) mediaPlayer?.pause() } catch (_: Exception) {} }
-    fun resumeVideo() { if (useVideoBg) try { mediaPlayer?.start() } catch (_: Exception) {} }
-    fun releaseVideo() { try { mediaPlayer?.stop(); mediaPlayer?.release() } catch (_: Exception) {}; mediaPlayer = null }
+    fun pauseVideo() {
+        try { if (lockMediaPlayer?.isPlaying == true) lockMediaPlayer?.pause() } catch (_: Exception) {}
+        try { if (homeMediaPlayer?.isPlaying == true) homeMediaPlayer?.pause() } catch (_: Exception) {}
+    }
+
+    fun resumeVideo() {
+        if (!useVideoBg) return
+        val wantHome = targetTransition > 0.5f && useSeparateHomeVideo && homeMediaPlayer != null
+        syncActiveVideoPlayback(wantHome)
+    }
+
+    fun releaseVideo() {
+        try { lockMediaPlayer?.stop(); lockMediaPlayer?.release() } catch (_: Exception) {}
+        try { homeMediaPlayer?.stop(); homeMediaPlayer?.release() } catch (_: Exception) {}
+        lockMediaPlayer = null
+        homeMediaPlayer = null
+        activeVideoSlot = -1
+    }
+
+    private fun syncActiveVideoPlayback(wantHome: Boolean) {
+        val targetSlot = if (wantHome && homeMediaPlayer != null) 1 else 0
+        if (targetSlot == 1) {
+            try { if (lockMediaPlayer?.isPlaying == true) lockMediaPlayer?.pause() } catch (_: Exception) {}
+            try { if (homeMediaPlayer?.isPlaying == false) homeMediaPlayer?.start() } catch (_: Exception) {}
+        } else {
+            try { if (homeMediaPlayer?.isPlaying == true) homeMediaPlayer?.pause() } catch (_: Exception) {}
+            try { if (lockMediaPlayer?.isPlaying == false) lockMediaPlayer?.start() } catch (_: Exception) {}
+        }
+        activeVideoSlot = targetSlot
+    }
 
     override fun onDrawFrame(gl: GL10?) {
         val nowMs = SystemClock.uptimeMillis()
@@ -397,26 +444,39 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
         val effectiveZoom = (1.0f + intensity * 1.45f).coerceIn(1.02f, 1.09f)
 
-        if (useVideoBg && mediaPlayer != null) {
-            if (videoFrameAvailable) {
-                try { videoSurfaceTexture?.updateTexImage() } catch (_: Exception) {}
-                videoFrameAvailable = false
+        if (useVideoBg && (lockMediaPlayer != null || homeMediaPlayer != null)) {
+            val vidOnHome = targetTransition > 0.5f
+            val useHomeSlot = (vidOnHome && useSeparateHomeVideo && homeMediaPlayer != null) || lockMediaPlayer == null
+            if ((useHomeSlot && activeVideoSlot != 1) || (!useHomeSlot && activeVideoSlot != 0)) {
+                syncActiveVideoPlayback(useHomeSlot)
             }
+
+            if (lockVideoFrameAvailable) {
+                try { lockVideoSurfaceTexture?.updateTexImage() } catch (_: Exception) {}
+                lockVideoFrameAvailable = false
+            }
+            if (homeVideoFrameAvailable) {
+                try { homeVideoSurfaceTexture?.updateTexImage() } catch (_: Exception) {}
+                homeVideoFrameAvailable = false
+            }
+
+            val curTexId = if (useHomeSlot) homeVideoTexId else lockVideoTexId
+            val curRatio = if (useHomeSlot) homeVideoRatio else lockVideoRatio
+
             GLES20.glUseProgram(videoProgram)
-            val scaleX = if (videoRatio > screenRatio) screenRatio / videoRatio else 1f
-            val scaleY = if (videoRatio < screenRatio) videoRatio / screenRatio else 1f
+            val scaleX = if (curRatio > screenRatio) screenRatio / curRatio else 1f
+            val scaleY = if (curRatio < screenRatio) curRatio / screenRatio else 1f
             bindQuad(videoProgram)
             GLES20.glUniform2f(GLES20.glGetUniformLocation(videoProgram, "uScale"), scaleX, scaleY)
             GLES20.glUniform2f(GLES20.glGetUniformLocation(videoProgram, "uOffset"), tiltX, tiltY)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uIntensity"), intensity)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uZoom"), effectiveZoom)
-            val vidOnHome = targetTransition > 0.5f
-            val vidClockAlpha = if (clockConfig.enabled && clockConfig.showOnHome) 1f else clockAlpha
-            val vidBehindTex = if (vidOnHome && clockConfig.showOnHome) homeTextures[3] else lockTextures[3]
-            val vidFrontTex = if (vidOnHome && clockConfig.showOnHome) homeTextures[4] else lockTextures[4]
+            val vidClockAlpha = if (vidOnHome) 1f else clockAlpha
+            val vidBehindTex = if (vidOnHome) homeTextures[3] else lockTextures[3]
+            val vidFrontTex = if (vidOnHome) homeTextures[4] else lockTextures[4]
             GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uClockAlpha"), vidClockAlpha)
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-            GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, videoTexId)
+            GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, curTexId)
             GLES20.glUniform1i(GLES20.glGetUniformLocation(videoProgram, "uVideoBg"), 0)
             GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, vidBehindTex)
@@ -526,16 +586,52 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
 
     private fun setupVideoPlayer() {
         releaseVideo()
-        val videoFile = File(context.filesDir, "bg_video.mp4")
-        if (!videoFile.exists() || videoSurface == null) { useVideoBg = false; loadTextures(); return }
-        try {
-            mediaPlayer = MediaPlayer().apply {
-                setDataSource(videoFile.absolutePath); setSurface(videoSurface)
-                isLooping = true; setVolume(0f, 0f)
-                setOnVideoSizeChangedListener { _, vw, vh -> if (vw > 0 && vh > 0) videoRatio = vw.toFloat() / vh.toFloat() }
-                prepare(); start()
+        val lockFile = File(context.filesDir, "bg_video.mp4")
+        val homeFile = File(context.filesDir, "home_video.mp4")
+        if ((!lockFile.exists() && !homeFile.exists()) || lockVideoSurface == null) {
+            useVideoBg = false
+            loadTextures()
+            return
+        }
+
+        if (lockFile.exists()) {
+            try {
+                lockMediaPlayer = MediaPlayer().apply {
+                    setDataSource(lockFile.absolutePath)
+                    setSurface(lockVideoSurface)
+                    isLooping = true
+                    setVolume(0f, 0f)
+                    setOnVideoSizeChangedListener { _, vw, vh -> if (vw > 0 && vh > 0) lockVideoRatio = vw.toFloat() / vh.toFloat() }
+                    prepare()
+                }
+            } catch (_: Throwable) {
+                lockMediaPlayer = null
             }
-        } catch (_: Exception) { useVideoBg = false; loadTextures() }
+        }
+
+        if (useSeparateHomeVideo && homeFile.exists() && homeVideoSurface != null) {
+            try {
+                homeMediaPlayer = MediaPlayer().apply {
+                    setDataSource(homeFile.absolutePath)
+                    setSurface(homeVideoSurface)
+                    isLooping = true
+                    setVolume(0f, 0f)
+                    setOnVideoSizeChangedListener { _, vw, vh -> if (vw > 0 && vh > 0) homeVideoRatio = vw.toFloat() / vh.toFloat() }
+                    prepare()
+                }
+            } catch (_: Throwable) {
+                homeMediaPlayer = null
+            }
+        }
+
+        if (lockMediaPlayer == null && homeMediaPlayer == null) {
+            useVideoBg = false
+            loadTextures()
+            return
+        }
+
+        val wantHome = (targetTransition > 0.5f && useSeparateHomeVideo && homeMediaPlayer != null) || lockMediaPlayer == null
+        syncActiveVideoPlayback(wantHome)
     }
 
     private fun updateOverlayTextures() {

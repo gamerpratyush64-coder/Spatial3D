@@ -237,7 +237,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<MaterialButton>(R.id.btnApply3D).setOnClickListener { applyLiveWallpaper() }
 
         findViewById<MaterialCardView>(R.id.tileLiveVideo).setOnClickListener {
-            pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+            startActivity(Intent(this, LiveVideoActivity::class.java))
         }
         findViewById<MaterialCardView>(R.id.tileDualMode).setOnClickListener {
             val current = prefs.getBoolean("use_separate_home", true)
@@ -288,11 +288,16 @@ class MainActivity : AppCompatActivity() {
 
         val infoText = TextView(this).apply {
             text = """
-                Spatial3D • Version 4.9.4
+                Spatial3D • Version 4.9.5
                 Developer: dev.pr@tyush.404
                 Engine: OpenGL ES 2.0 + ONNX Neural AI (RMBG-1.4 & MI-GAN)
 
-                ━━ v4.9.4 (Current) ━━
+                ━━ v4.9.5 (Current) ━━
+                • Added dedicated Live Wallpapers Studio window (tap Live Video tile) with side-by-side Lock & Home video preview cards matching the static Personalize UI
+                • Added Separate Lock & Home Live Video support (Dual Video Mode): plays different looping videos on Lockscreen and Homescreen with automatic single-decoder pausing
+                • Added Mirror Lock → Home, clear slot buttons, Clock & Text shortcut over Lock/Home video, and 1-tap Switch Back to Static 3D
+
+                ━━ v4.9.4 ━━
                 • Clock Faces now work on Live Wallpaper (Homescreen 3D Depth & Live Video): added "Show Clock on Live Wallpaper (Home & Video)" toggle in Clock Studio
                 • Live Video wallpapers now display live-ticking Clock Faces on both Lockscreen and Homescreen, and Clock Studio previews your active Live Video frame
                 • Updated developer credit to dev.pr@tyush.404

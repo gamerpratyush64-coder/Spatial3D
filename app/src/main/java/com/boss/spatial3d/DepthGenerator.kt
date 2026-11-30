@@ -50,7 +50,8 @@ object DepthGenerator {
     fun hasAnyWallpaper(context: Context): Boolean {
         return File(context.filesDir, "photo.png").exists() ||
             File(context.filesDir, "home_photo.png").exists() ||
-            File(context.filesDir, "bg_video.mp4").exists()
+            File(context.filesDir, "bg_video.mp4").exists() ||
+            File(context.filesDir, "home_video.mp4").exists()
     }
 
     suspend fun loadUprightBitmap(context: Context, uri: Uri, maxDim: Int = AppThemeConfig.getMaxPhotoDim(context)): Bitmap =
