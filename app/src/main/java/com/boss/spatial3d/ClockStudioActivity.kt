@@ -924,7 +924,7 @@ class ClockStudioActivity : AppCompatActivity() {
     private fun buildTextFontChips() {
         textFontContainer.removeAllViews()
         val activeFont = textItems.firstOrNull { it.id == selectedTextId }?.fontId ?: 0
-        ClockStyleRenderer.TEXT_FONT_NAMES.forEachIndexed { idx, name ->
+        ClockStyleRenderer.TEXT_FONT_OPTIONS.forEach { (idx, name) ->
             val selected = activeFont == idx
             textFontContainer.addView(MaterialButton(this).apply {
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(44)).apply { marginEnd = dp(6) }

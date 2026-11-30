@@ -79,7 +79,7 @@ class SpatialWallpaperService : WallpaperService() {
         private fun setRenderBoost(boost: Boolean) {
             isTransitionBoosting = boost
             val sv = glSurfaceView ?: return
-            if (boost || !isOnDemandMode || renderer.useVideoBg) {
+            if (boost || !isOnDemandMode || (renderer.useVideoBg && !renderer.isBatterySaverPaused)) {
                 sv.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
             } else {
                 sv.renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
@@ -189,6 +189,19 @@ class SpatialWallpaperService : WallpaperService() {
                             snapToHomescreenImmediately()
                         }
                     }
+                    PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> {
+                        val prefs = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
+                        val detect = prefs.getBoolean("video_battery_saver_detect", true)
+                        val pauseNow = detect && powerManager.isPowerSaveMode
+                        renderer.isBatterySaverPaused = pauseNow
+                        setRenderBoost(false)
+                        if (pauseNow) {
+                            renderer.pauseVideo()
+                        } else if (isVisibleNow && renderer.useVideoBg) {
+                            glSurfaceView?.queueEvent { renderer.resumeVideo() }
+                            glSurfaceView?.requestRender()
+                        }
+                    }
                 }
             }
         }
@@ -229,6 +242,7 @@ class SpatialWallpaperService : WallpaperService() {
                 addAction(Intent.ACTION_USER_PRESENT)
                 addAction(Intent.ACTION_SCREEN_OFF)
                 addAction(Intent.ACTION_SCREEN_ON)
+                addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
             }
             ContextCompat.registerReceiver(applicationContext, lockReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
 
@@ -298,6 +312,9 @@ class SpatialWallpaperService : WallpaperService() {
                 renderer.depthEffectEnabled = prefs.getBoolean("depth_effect_enabled", true)
                 renderer.dynamicVideoTracking = prefs.getBoolean("dynamic_video_tracking", true)
                 renderer.preventVideoPause = prefs.getBoolean("prevent_video_pause", true)
+                renderer.videoTargetFps = prefs.getInt("video_target_fps", 60).coerceIn(15, 60)
+                val detectBatterySaver = prefs.getBoolean("video_battery_saver_detect", true)
+                renderer.isBatterySaverPaused = detectBatterySaver && powerManager.isPowerSaveMode
                 glSurfaceView?.preserveEGLContextOnPause = prefs.getBoolean("preserve_egl_context", true)
                 renderer.antiShimmerEnabled = antiShimmer
                 renderer.liteMaskRam = liteMask

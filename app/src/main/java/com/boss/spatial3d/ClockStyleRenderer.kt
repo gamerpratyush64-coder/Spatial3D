@@ -288,12 +288,12 @@ object ClockStyleRenderer {
         1 to "Clean Sans",
         2 to "Editorial Serif",
         3 to "Tech Mono",
-        4 to "Custom .ttf",
         5 to "Poster Black",
         6 to "Sport Italic",
         7 to "Thin Hairline",
         8 to "Classic Italic",
-        9 to "Medium Soft"
+        9 to "Medium Soft",
+        4 to "Custom .ttf"
     )
 
     val CLOCK_FONT_NAMES = CLOCK_FONT_OPTIONS.map { it.second }
@@ -320,6 +320,9 @@ object ClockStyleRenderer {
         "Editorial Serif",
         "Bubble Bold"
     )
+
+    val TEXT_FONT_OPTIONS = TEXT_FONT_NAMES.mapIndexed { idx, name -> idx to name }
+        .filter { it.first != 8 } + listOf(8 to "Custom .ttf")
 
     val PRESET_COLORS = intArrayOf(
         Color.WHITE,

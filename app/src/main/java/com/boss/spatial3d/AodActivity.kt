@@ -1,48 +1,66 @@
 package com.boss.spatial3d
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.RectF
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.GestureDetector
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
-import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.launch
+import java.util.Date
 import kotlin.random.Random
 
+/**
+ * Always-On Display Activity with OLED burn-in pixel shift, LCD ultra-low dim mode,
+ * and zero-cycle Auto-Off sleep (turns pure black and lets Android turn off the screen
+ * cleanly without ever flashing the Lockscreen or re-triggering AOD!).
+ */
 class AodActivity : AppCompatActivity() {
 
-    private lateinit var aodCanvasView: AodCanvasView
+    private lateinit var rootLayout: FrameLayout
+    private lateinit var clockImageView: ImageView
+    private lateinit var hintText: TextView
+    private lateinit var aodConfig: AodConfig
+    private lateinit var clockConfig: ClockConfig
+    private lateinit var gestureDetector: GestureDetector
+
     private val handler = Handler(Looper.getMainLooper())
-    private var aodConfig = AodConfig()
-    private var clockConfig = ClockConfig()
-    private var shiftCounter = 0
+    private var isSleepingBlackout = false
+    private var screenOffReceiver: BroadcastReceiver? = null
 
     private val tickRunnable = object : Runnable {
         override fun run() {
-            shiftCounter++
-            if (aodConfig.panelMode == 0 && shiftCounter % 60 == 0) {
-                aodCanvasView.shiftX = Random.nextInt(-16, 17).toFloat()
-                aodCanvasView.shiftY = Random.nextInt(-16, 17).toFloat()
+            if (!isFinishing && !isDestroyed && !isSleepingBlackout) {
+                redrawClock()
+                if (aodConfig.panelMode == 0) {
+                    // Subtle OLED burn-in pixel shift
+                    clockImageView.translationX = Random.nextInt(-14, 15).toFloat()
+                    clockImageView.translationY = Random.nextInt(-18, 19).toFloat()
+                }
+                val interval = if (ClockStyleRenderer.needsSecondTicks(clockConfig.style)) 1000L else 15_000L
+                handler.postDelayed(this, interval)
             }
-            aodCanvasView.invalidate()
-            val delay = if (ClockStyleRenderer.needsSecondTicks(clockConfig.style)) 1000L else 15000L
-            handler.postDelayed(this, delay)
         }
     }
 
-    private val timeoutRunnable = Runnable { finish() }
+    private val timeoutRunnable = Runnable {
+        enterBlackoutSleep()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,67 +68,79 @@ class AodActivity : AppCompatActivity() {
         aodConfig = AodConfig.load(this)
         clockConfig = ClockConfig.load(this)
 
+        configureAodWindow()
+
+        rootLayout = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+        }
+
+        clockImageView = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        hintText = TextView(this).apply {
+            text = "Double-tap to wake"
+            textSize = 11.5f
+            setTextColor(Color.argb(120, 220, 220, 220))
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            ).apply {
+                bottomMargin = (34 * resources.displayMetrics.density).toInt()
+            }
+        }
+
+        rootLayout.addView(clockImageView)
+        rootLayout.addView(hintText)
+        setContentView(rootLayout)
+        applyImmersiveFullscreen()
+
+        gestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                // User explicitly woke the phone -> re-arm AOD for next screen-off and open Lockscreen
+                AodService.suppressUntilWake = false
+                finishNoAnim()
+                return true
+            }
+        })
+
+        registerScreenOffReceiver()
+        redrawClock()
+    }
+
+    private fun configureAodWindow() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
-        }
-        window.addFlags(
-            WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+        } else {
+            @Suppress("DEPRECATION")
+            window.addFlags(
                 WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
-        )
-
-        applyPanelBrightness()
-
-        aodCanvasView = AodCanvasView(this, aodConfig, clockConfig) {
-            finish()
+                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            )
         }
-        setContentView(aodCanvasView)
-        enterImmersive()
-
-        if (aodConfig.fullScreen) {
-            lifecycleScope.launch {
-                val active = DepthGenerator.loadActivePreview(this@AodActivity, "lock")
-                if (active != null) {
-                    val fg = buildForegroundCutout(active.first, active.second)
-                    aodCanvasView.setWallpaperLayers(active.first, fg)
-                }
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
         }
+        applyBrightness(aodConfig.brightnessPct)
     }
 
-    override fun onResume() {
-        super.onResume()
-        enterImmersive()
-        applyPanelBrightness()
-        handler.removeCallbacks(tickRunnable)
-        handler.post(tickRunnable)
-
-        handler.removeCallbacks(timeoutRunnable)
-        if (aodConfig.timeoutSec > 0) {
-            handler.postDelayed(timeoutRunnable, aodConfig.timeoutSec * 1000L)
-        }
-    }
-
-    override fun onPause() {
-        super.onPause()
-        handler.removeCallbacks(tickRunnable)
-        handler.removeCallbacks(timeoutRunnable)
-    }
-
-    private fun applyPanelBrightness() {
+    private fun applyBrightness(pct: Int) {
+        val clamped = if (aodConfig.panelMode == 1) pct.coerceIn(1, 15) else pct.coerceIn(1, 100)
         val lp = window.attributes
-        if (aodConfig.panelMode == 1) {
-            val norm = (aodConfig.brightnessPct / 100f).coerceIn(0.01f, 1.0f)
-            lp.screenBrightness = (0.01f + norm * 0.11f).coerceIn(0.01f, 0.12f)
-        } else {
-            val norm = (aodConfig.brightnessPct / 100f).coerceIn(0.02f, 1.0f)
-            lp.screenBrightness = (0.04f + norm * 0.36f).coerceIn(0.04f, 0.40f)
-        }
+        lp.screenBrightness = (clamped / 100f).coerceIn(0.01f, 1.0f)
         window.attributes = lp
     }
 
-    private fun enterImmersive() {
+    private fun applyImmersiveFullscreen() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             window.setDecorFitsSystemWindows(false)
             window.insetsController?.let { ctrl ->
@@ -120,105 +150,131 @@ class AodActivity : AppCompatActivity() {
         } else {
             @Suppress("DEPRECATION")
             window.decorView.systemUiVisibility = (
-                View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                    View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                    View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
                     View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    View.SYSTEM_UI_FLAG_FULLSCREEN
                 )
         }
     }
 
-    private fun buildForegroundCutout(photo: Bitmap, mask: Bitmap): Bitmap {
-        val w = photo.width; val h = photo.height
-        val scaledMask = if (mask.width != w || mask.height != h) Bitmap.createScaledBitmap(mask, w, h, true) else mask
-        val n = w * h; val pArr = IntArray(n); val mArr = IntArray(n)
-        photo.getPixels(pArr, 0, w, 0, 0, w, h); scaledMask.getPixels(mArr, 0, w, 0, 0, w, h)
-        if (scaledMask !== mask) scaledMask.recycle()
-        for (i in 0 until n) pArr[i] = (pArr[i] and 0x00FFFFFF) or (Color.red(mArr[i]) shl 24)
-        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { setPixels(pArr, 0, w, 0, 0, w, h) }
+    /**
+     * Enters pure-black sleep when Auto-Off Timer expires so Android turns the display off
+     * cleanly without flashing the Lockscreen or triggering an endless AOD -> Lockscreen loop.
+     */
+    private fun enterBlackoutSleep() {
+        if (isFinishing || isDestroyed || isSleepingBlackout) return
+        isSleepingBlackout = true
+        AodService.suppressUntilWake = true
+
+        handler.removeCallbacks(tickRunnable)
+        clockImageView.visibility = View.INVISIBLE
+        hintText.visibility = View.INVISIBLE
+
+        // Release KEEP_SCREEN_ON and drop brightness to minimum so system turns display off from pure black
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val lp = window.attributes
+        lp.screenBrightness = 0.005f
+        window.attributes = lp
     }
 
-    private class AodCanvasView(
-        context: Context,
-        private val aodCfg: AodConfig,
-        private val clockCfg: ClockConfig,
-        private val onWake: () -> Unit
-    ) : View(context) {
-
-        var shiftX = 0f
-        var shiftY = 0f
-
-        private var bgBitmap: Bitmap? = null
-        private var fgBitmap: Bitmap? = null
-        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val fgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val veilPaint = Paint()
-        private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(95, 200, 208, 220)
-            textAlign = Paint.Align.CENTER
-            textSize = 28f
+    private fun registerScreenOffReceiver() {
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
         }
-
-        private val gestureDetector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
-            override fun onDoubleTap(e: MotionEvent): Boolean {
-                onWake()
-                return true
+        screenOffReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                when (intent?.action) {
+                    Intent.ACTION_SCREEN_OFF -> {
+                        // Once display has actually turned off after blackout sleep, finish quietly
+                        if (isSleepingBlackout) {
+                            finishNoAnim()
+                        }
+                    }
+                    Intent.ACTION_USER_PRESENT -> {
+                        AodService.suppressUntilWake = false
+                        finishNoAnim()
+                    }
+                }
             }
-        })
-
-        fun setWallpaperLayers(bg: Bitmap, fg: Bitmap) {
-            bgBitmap = bg
-            fgBitmap = fg
-            invalidate()
         }
-
-        override fun onTouchEvent(event: MotionEvent): Boolean {
-            gestureDetector.onTouchEvent(event)
-            return true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(screenOffReceiver, filter, Context.RECEIVER_EXPORTED)
+        } else {
+            registerReceiver(screenOffReceiver, filter)
         }
+    }
 
-        override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
-            canvas.drawColor(Color.BLACK)
+    private fun redrawClock() {
+        val dm = resources.displayMetrics
+        val cw = 720
+        val ratio = (dm.widthPixels.toFloat() / dm.heightPixels.coerceAtLeast(1).toFloat()).coerceIn(0.38f, 0.72f)
+        val ch = (cw / ratio).toInt().coerceIn(720, 1680)
 
-            val w = width
-            val h = height
-            if (w <= 0 || h <= 0) return
+        val bmp = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        canvas.drawColor(Color.BLACK)
 
-            val dst = RectF(0f, 0f, w.toFloat(), h.toFloat())
-            val isLcd = aodCfg.panelMode == 1
+        val aodClock = clockConfig.copy(
+            enabled = true,
+            clockAlphaPct = if (aodConfig.panelMode == 1) 65 else 85
+        )
+        try {
+            ClockStyleRenderer.drawClock(
+                canvas = canvas,
+                width = cw,
+                height = ch,
+                config = aodClock,
+                now = Date(),
+                context = this,
+                drawClockPart = true,
+                drawTextPart = aodConfig.fullScreen
+            )
+        } catch (_: Throwable) {}
 
-            canvas.save()
-            canvas.translate(shiftX, shiftY)
+        clockImageView.setImageBitmap(bmp)
+    }
 
-            if (aodCfg.fullScreen && bgBitmap != null) {
-                bgPaint.alpha = if (isLcd) 52 else 72
-                fgPaint.alpha = if (isLcd) 95 else 135
-                drawCenterCrop(canvas, bgBitmap!!, dst, bgPaint)
-
-                ClockStyleRenderer.drawLayer(canvas, w, h, clockCfg, behindPass = true, context = context)
-                fgBitmap?.let { drawCenterCrop(canvas, it, dst, fgPaint) }
-                ClockStyleRenderer.drawLayer(canvas, w, h, clockCfg, behindPass = false, context = context)
-            } else {
-                ClockStyleRenderer.drawClock(canvas, w, h, clockCfg, context = context)
+    override fun onResume() {
+        super.onResume()
+        applyImmersiveFullscreen()
+        if (!isSleepingBlackout) {
+            handler.removeCallbacks(tickRunnable)
+            handler.post(tickRunnable)
+            handler.removeCallbacks(timeoutRunnable)
+            if (aodConfig.timeoutSec > 0) {
+                handler.postDelayed(timeoutRunnable, aodConfig.timeoutSec * 1000L)
             }
-            canvas.restore()
-
-            val dimAlpha = if (isLcd) {
-                ((100 - aodCfg.brightnessPct) * 1.45f).toInt().coerceIn(75, 195)
-            } else {
-                ((100 - aodCfg.brightnessPct) * 0.95f).toInt().coerceIn(15, 130)
-            }
-            veilPaint.color = Color.argb(dimAlpha, 0, 0, 0)
-            canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), veilPaint)
-
-            canvas.drawText("Double-tap to wake", w * 0.5f, h - 72f, hintPaint)
         }
+    }
 
-        private fun drawCenterCrop(canvas: Canvas, bmp: Bitmap, dst: RectF, paint: Paint) {
-            val scale = maxOf(dst.width() / bmp.width, dst.height() / bmp.height)
-            val dw = bmp.width * scale; val dh = bmp.height * scale
-            val left = dst.centerX() - dw * 0.5f; val top = dst.centerY() - dh * 0.5f
-            canvas.drawBitmap(bmp, null, RectF(left, top, left + dw, top + dh), paint)
+    override fun onPause() {
+        super.onPause()
+        handler.removeCallbacks(tickRunnable)
+        handler.removeCallbacks(timeoutRunnable)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        handler.removeCallbacks(tickRunnable)
+        handler.removeCallbacks(timeoutRunnable)
+        screenOffReceiver?.let {
+            try { unregisterReceiver(it) } catch (_: Exception) {}
         }
+        screenOffReceiver = null
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        gestureDetector.onTouchEvent(event)
+        return true
+    }
+
+    private fun finishNoAnim() {
+        finish()
+        @Suppress("DEPRECATION")
+        overridePendingTransition(0, 0)
     }
 }

@@ -56,6 +56,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvIntensityValue: TextView
     private lateinit var intensitySeek: SeekBar
     private lateinit var switchMainDepthEffect: SwitchMaterial
+    private lateinit var switchMainShowClock: SwitchMaterial
 
     private var pendingPickTarget = "lock"
 
@@ -183,11 +184,17 @@ class MainActivity : AppCompatActivity() {
         tvIntensityValue = findViewById(R.id.tvIntensityValue)
         intensitySeek = findViewById(R.id.intensitySeek)
         switchMainDepthEffect = findViewById(R.id.switchMainDepthEffect)
+        switchMainShowClock = findViewById(R.id.switchMainShowClock)
 
         val prefs = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
         switchMainDepthEffect.isChecked = prefs.getBoolean("depth_effect_enabled", true)
         switchMainDepthEffect.setOnCheckedChangeListener { _, checked ->
             prefs.edit().putBoolean("depth_effect_enabled", checked).apply()
+        }
+        switchMainShowClock.isChecked = prefs.getBoolean("clock_enabled", true)
+        switchMainShowClock.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean("clock_enabled", checked).apply()
+            loadBothPreviews()
         }
         val savedProgress = prefs.getInt("intensity_progress", 45)
         intensitySeek.progress = savedProgress
@@ -279,7 +286,9 @@ class MainActivity : AppCompatActivity() {
         AppThemeConfig.applyToActivity(this)
         LockOverlayService.sync(this)
         if (::switchMainDepthEffect.isInitialized) {
-            switchMainDepthEffect.isChecked = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).getBoolean("depth_effect_enabled", true)
+            val sp = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
+            switchMainDepthEffect.isChecked = sp.getBoolean("depth_effect_enabled", true)
+            switchMainShowClock.isChecked = sp.getBoolean("clock_enabled", true)
         }
         loadBothPreviews()
         updateDualModeBadge()
@@ -297,11 +306,18 @@ class MainActivity : AppCompatActivity() {
 
         val infoText = TextView(this).apply {
             text = """
-                Spatial3D • Version 5.3
+                Spatial3D • Version 5.4
                 Developer: dev.pr@tyush.404
                 Engine: OpenGL ES 2.0 + ONNX Neural AI (RMBG-1.4 & MI-GAN)
 
-                ━━ v5.3 (Current) ━━
+                ━━ v5.4 (Current) ━━
+                • Added Recent Live Video Packages in Live Video Settings (save Lock + Home video combos with crops & depth masks; tap to apply, hold to delete)
+                • Added Video Refresh Rate / Battery Saver slider (15 / 24 / 30 / 45 / 60 FPS) and Battery Saver Detection ON/OFF toggle (auto-pauses live video when Android Battery Saver is active)
+                • Fixed AOD 30-second cycling loop (Auto-Off now enters pure-black sleep, clears KEEP_SCREEN_ON without flashing the Lockscreen, and suppresses AOD relaunch until unlock)
+                • Added Show / Remove Spatial3D Clock Face ON/OFF switch in both Main Personalize (Static) and Live Video Settings
+                • Moved Custom .ttf to the end of both Clock Font Family and Custom Text Font lists
+
+                ━━ v5.3 ━━
                 • Fixed Live Video depth flickering, translucent ghosting & unknown flashes: increased motion tracking density up to 45 keyframes (135ms step), added 3-frame temporal median anti-flicker filter + dark-frame dropout guard, added crisp thresholded GPU blending + 75ms playback lookahead, and relaxed watchdog to 1350ms so loop wraps never flash
                 • Replaced stock flat gray popup dialogs (Magic Mask chooser, Transitions, AOD, About, Pro AI, Remove OS Clock) with Spatial3D v5.3 dark rounded Material You cards & pill buttons
 

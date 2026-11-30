@@ -39,6 +39,8 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
     @Volatile var depthEffectEnabled = true
     @Volatile var dynamicVideoTracking = true
     @Volatile var preventVideoPause = true
+    @Volatile var videoTargetFps = 60
+    @Volatile var isBatterySaverPaused = false
     @Volatile private var needsVideoMaskReload = false
     @Volatile var isSurfaceVisible = true
     @Volatile private var videoNeedsRecover = false
@@ -477,6 +479,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
 
     fun resumeVideo() {
         if (!useVideoBg || !isSurfaceVisible) return
+        if (isBatterySaverPaused) { pauseVideo(); return }
         val wantHome = shouldUseHomeVideoSlot()
         val targetSlot = if (wantHome) 1 else 0
 
@@ -627,7 +630,9 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             val wantHome = shouldUseHomeVideoSlot()
             val desiredSlot = if (wantHome) 1 else 0
 
-            if (isSurfaceVisible) {
+            if (isSurfaceVisible && isBatterySaverPaused) {
+                try { if (activeMediaPlayer?.isPlaying == true) activeMediaPlayer?.pause() } catch (_: Throwable) {}
+            } else if (isSurfaceVisible) {
                 if (videoNeedsRecover || activeMediaPlayer == null || activeVideoSlot != desiredSlot) {
                     videoNeedsRecover = false
                     startSingleSlotVideoPlayer(desiredSlot)
@@ -731,6 +736,14 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uDepthEnabled"), if (depthEffectEnabled) 1f else 0f)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uAntiShimmer"), if (antiShimmerEnabled) 1f else 0f)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+            // Video Refresh Rate / Battery-Saving FPS Cap (15/24/30/45/60 FPS)
+            val fpsCap = videoTargetFps.coerceIn(15, 60)
+            if (isSurfaceVisible && !isBatterySaverPaused && fpsCap < 58) {
+                val targetMs = 1000L / fpsCap
+                val elapsed = SystemClock.uptimeMillis() - nowMs
+                val sleepMs = (targetMs - elapsed).coerceIn(0L, 66L)
+                if (sleepMs > 1L) SystemClock.sleep(sleepMs)
+            }
             return
         }
 

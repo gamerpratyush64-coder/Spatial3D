@@ -30,6 +30,13 @@ data class ThemePackageItem(
     val isDual: Boolean
 )
 
+data class LiveVideoPackageItem(
+    val id: String,
+    val lockThumb: File?,
+    val homeThumb: File?,
+    val isDual: Boolean
+)
+
 object DepthGenerator {
 
     private const val MAX_RECENTS = 12
@@ -460,6 +467,195 @@ object DepthGenerator {
             prefs.apply()
             applied
         }
+
+
+    // --- Live Video Recent Packages ---
+    private const val MAX_LIVE_RECENTS = 8
+
+    private fun getLiveRecentsRoot(context: Context): File =
+        File(context.filesDir, "live_recents").apply { mkdirs() }
+
+    private fun pruneOldLiveRecents(context: Context) {
+        val dirs = getLiveRecentsRoot(context).listFiles()?.filter { it.isDirectory }?.sortedByDescending { it.name } ?: return
+        if (dirs.size > MAX_LIVE_RECENTS) dirs.drop(MAX_LIVE_RECENTS).forEach { it.deleteRecursively() }
+    }
+
+    suspend fun saveCurrentLiveVideoPackage(context: Context): String? =
+        withContext(Dispatchers.IO) {
+            val lockVid = File(context.filesDir, "bg_video.mp4")
+            val homeVid = File(context.filesDir, "home_video.mp4")
+            if (!lockVid.exists() && !homeVid.exists()) return@withContext null
+
+            val id = System.currentTimeMillis().toString()
+            val dir = File(getLiveRecentsRoot(context), id).apply { mkdirs() }
+
+            fun extractAndSaveThumb(video: File, thumbOut: File) {
+                val mmr = android.media.MediaMetadataRetriever()
+                try {
+                    mmr.setDataSource(video.absolutePath)
+                    val bmp = mmr.getFrameAtTime(0L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    if (bmp != null) {
+                        saveThumb(bmp, thumbOut)
+                        bmp.recycle()
+                    }
+                } catch (_: Throwable) {
+                } finally {
+                    try { mmr.release() } catch (_: Throwable) {}
+                }
+            }
+
+            if (lockVid.exists()) {
+                lockVid.copyTo(File(dir, "lock_video.mp4"), overwrite = true)
+                extractAndSaveThumb(lockVid, File(dir, "lock_thumb.jpg"))
+                val lp = File(context.filesDir, "lock_video_photo.png")
+                val ld = File(context.filesDir, "lock_video_depth.png")
+                if (lp.exists()) lp.copyTo(File(dir, "lock_video_photo.png"), overwrite = true)
+                if (ld.exists()) ld.copyTo(File(dir, "lock_video_depth.png"), overwrite = true)
+                val lFrames = getVideoFramesDir(context, "lock")
+                if (lFrames.exists() && lFrames.isDirectory) {
+                    val dst = File(dir, "lock_video_frames").apply { mkdirs() }
+                    lFrames.listFiles()?.forEach { f -> if (f.isFile) f.copyTo(File(dst, f.name), overwrite = true) }
+                }
+            }
+
+            if (homeVid.exists()) {
+                homeVid.copyTo(File(dir, "home_video.mp4"), overwrite = true)
+                extractAndSaveThumb(homeVid, File(dir, "home_thumb.jpg"))
+                val hp = File(context.filesDir, "home_video_photo.png")
+                val hd = File(context.filesDir, "home_video_depth.png")
+                if (hp.exists()) hp.copyTo(File(dir, "home_video_photo.png"), overwrite = true)
+                if (hd.exists()) hd.copyTo(File(dir, "home_video_depth.png"), overwrite = true)
+                val hFrames = getVideoFramesDir(context, "home")
+                if (hFrames.exists() && hFrames.isDirectory) {
+                    val dst = File(dir, "home_video_frames").apply { mkdirs() }
+                    hFrames.listFiles()?.forEach { f -> if (f.isFile) f.copyTo(File(dst, f.name), overwrite = true) }
+                }
+            }
+
+            val prefs = context.getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
+            val lCrop = VideoCropConfig.load(context, "lock")
+            val hCrop = VideoCropConfig.load(context, "home")
+            val sepHome = prefs.getBoolean("use_separate_home_video", true)
+            File(dir, "pkg_meta.txt").writeText(
+                "sepHome=$sepHome\n" +
+                    "lZoom=${lCrop.zoom}\nlPanX=${lCrop.panX}\nlPanY=${lCrop.panY}\nlRot=${lCrop.rotDeg}\nlFlip=${lCrop.flipH}\n" +
+                    "hZoom=${hCrop.zoom}\nhPanX=${hCrop.panX}\nhPanY=${hCrop.panY}\nhRot=${hCrop.rotDeg}\nhFlip=${hCrop.flipH}\n"
+            )
+
+            prefs.edit().putString("active_live_pkg_id", id).apply()
+            pruneOldLiveRecents(context)
+            id
+        }
+
+    fun listLiveVideoPackages(context: Context): List<LiveVideoPackageItem> {
+        val root = getLiveRecentsRoot(context)
+        if (!root.exists()) return emptyList()
+        return root.listFiles()
+            ?.filter { it.isDirectory }
+            ?.sortedByDescending { it.name }
+            ?.mapNotNull { dir ->
+                val lockThumb = File(dir, "lock_thumb.jpg").takeIf { it.exists() }
+                val homeThumb = File(dir, "home_thumb.jpg").takeIf { it.exists() }
+                val hasLock = File(dir, "lock_video.mp4").exists()
+                val hasHome = File(dir, "home_video.mp4").exists()
+                if (!hasLock && !hasHome) null
+                else LiveVideoPackageItem(dir.name, lockThumb, homeThumb, hasLock && hasHome)
+            } ?: emptyList()
+    }
+
+    suspend fun applyLiveVideoPackage(context: Context, id: String): Boolean =
+        withContext(Dispatchers.IO) {
+            val dir = File(getLiveRecentsRoot(context), id)
+            if (!dir.exists()) return@withContext false
+
+            val lockSrc = File(dir, "lock_video.mp4")
+            val homeSrc = File(dir, "home_video.mp4")
+            var applied = false
+
+            val lockDst = File(context.filesDir, "bg_video.mp4")
+            val homeDst = File(context.filesDir, "home_video.mp4")
+
+            if (lockSrc.exists()) {
+                lockSrc.copyTo(lockDst, overwrite = true)
+                val lp = File(dir, "lock_video_photo.png")
+                val ld = File(dir, "lock_video_depth.png")
+                if (lp.exists()) lp.copyTo(File(context.filesDir, "lock_video_photo.png"), overwrite = true)
+                if (ld.exists()) ld.copyTo(File(context.filesDir, "lock_video_depth.png"), overwrite = true)
+                val lFramesSrc = File(dir, "lock_video_frames")
+                val lFramesDst = getVideoFramesDir(context, "lock")
+                lFramesDst.deleteRecursively()
+                if (lFramesSrc.exists() && lFramesSrc.isDirectory) {
+                    lFramesDst.mkdirs()
+                    lFramesSrc.listFiles()?.forEach { f -> if (f.isFile) f.copyTo(File(lFramesDst, f.name), overwrite = true) }
+                }
+                applied = true
+            } else {
+                lockDst.delete()
+                clearVideoDepthSequence(context, "lock")
+            }
+
+            if (homeSrc.exists()) {
+                homeSrc.copyTo(homeDst, overwrite = true)
+                val hp = File(dir, "home_video_photo.png")
+                val hd = File(dir, "home_video_depth.png")
+                if (hp.exists()) hp.copyTo(File(context.filesDir, "home_video_photo.png"), overwrite = true)
+                if (hd.exists()) hd.copyTo(File(context.filesDir, "home_video_depth.png"), overwrite = true)
+                val hFramesSrc = File(dir, "home_video_frames")
+                val hFramesDst = getVideoFramesDir(context, "home")
+                hFramesDst.deleteRecursively()
+                if (hFramesSrc.exists() && hFramesSrc.isDirectory) {
+                    hFramesDst.mkdirs()
+                    hFramesSrc.listFiles()?.forEach { f -> if (f.isFile) f.copyTo(File(hFramesDst, f.name), overwrite = true) }
+                }
+                applied = true
+            } else {
+                homeDst.delete()
+                clearVideoDepthSequence(context, "home")
+            }
+
+            val metaFile = File(dir, "pkg_meta.txt")
+            var sepHome = homeSrc.exists()
+            if (metaFile.exists()) {
+                val props = HashMap<String, String>()
+                metaFile.readLines().forEach { line ->
+                    val eq = line.indexOf('=')
+                    if (eq > 0) props[line.substring(0, eq).trim()] = line.substring(eq + 1).trim()
+                }
+                sepHome = props["sepHome"]?.toBooleanStrictOrNull() ?: homeSrc.exists()
+                VideoCropConfig.save(
+                    context, "lock",
+                    VideoCropConfig(
+                        zoom = props["lZoom"]?.toFloatOrNull() ?: 1f,
+                        panX = props["lPanX"]?.toFloatOrNull() ?: 0f,
+                        panY = props["lPanY"]?.toFloatOrNull() ?: 0f,
+                        rotDeg = props["lRot"]?.toIntOrNull() ?: 0,
+                        flipH = props["lFlip"]?.toBooleanStrictOrNull() ?: false
+                    )
+                )
+                VideoCropConfig.save(
+                    context, "home",
+                    VideoCropConfig(
+                        zoom = props["hZoom"]?.toFloatOrNull() ?: 1f,
+                        panX = props["hPanX"]?.toFloatOrNull() ?: 0f,
+                        panY = props["hPanY"]?.toFloatOrNull() ?: 0f,
+                        rotDeg = props["hRot"]?.toIntOrNull() ?: 0,
+                        flipH = props["hFlip"]?.toBooleanStrictOrNull() ?: false
+                    )
+                )
+            }
+
+            context.getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).edit()
+                .putString("active_live_pkg_id", id)
+                .putBoolean("use_video_bg", true)
+                .putBoolean("use_separate_home_video", sepHome)
+                .apply()
+
+            applied
+        }
+
+    fun deleteLiveVideoPackage(context: Context, id: String) {
+        File(getLiveRecentsRoot(context), id).deleteRecursively()
+    }
 
     fun deleteThemePackage(context: Context, id: String) {
         File(getRecentsRoot(context), id).deleteRecursively()
