@@ -235,13 +235,145 @@ object OnnxAiEngine {
                     }
                     val span = max(1e-5f, maxV - minV)
 
-                    val maskPixels = IntArray(n)
+                    // Step 1: Stricter confidence ramp (0.38..0.72) drops faint smoke/haze while keeping crisp edges
+                    val softAlpha = FloatArray(n)
                     for (i in 0 until outLen) {
                         val norm = ((raw[i] - minV) / span).coerceIn(0f, 1f)
-                        // Clean contrast curve: removes faint background haze while keeping soft antialiased edges
-                        val clean = ((norm - 0.08f) / 0.84f).coerceIn(0f, 1f)
-                        val v = (clean * 255f).toInt().coerceIn(0, 255)
-                        maskPixels[i] = Color.rgb(v, v, v)
+                        softAlpha[i] = ((norm - 0.38f) / 0.34f).coerceIn(0f, 1f)
+                    }
+
+                    // Step 2: Fast 512x512 Morphological Opening + Connected-Component Noise Filter
+                    // Severs thin paint drips & smoke tendrils, drops detached text/speckles, then restores true edges
+                    val cw = 512; val ch = 512; val cn = cw * ch
+                    val bin = BooleanArray(cn)
+                    for (y in 0 until ch) {
+                        val sy = y * 2
+                        val sRow = sy * sz
+                        val cRow = y * cw
+                        for (x in 0 until cw) {
+                            val sx = x * 2
+                            val avg = (softAlpha[sRow + sx] + softAlpha[sRow + sx + 1] +
+                                softAlpha[sRow + sz + sx] + softAlpha[sRow + sz + sx + 1]) * 0.25f
+                            bin[cRow + x] = avg >= 0.45f
+                        }
+                    }
+
+                    // Separable box erode (r=3 on 512px) cleanly cuts 1-5px drips/text strokes without harming fingers
+                    fun erodeH(src: BooleanArray, w: Int, h: Int, r: Int): BooleanArray {
+                        val out = BooleanArray(w * h)
+                        for (y in 0 until h) {
+                            val row = y * w
+                            for (x in 0 until w) {
+                                var ok = true
+                                val x0 = max(0, x - r); val x1 = min(w - 1, x + r)
+                                for (k in x0..x1) { if (!src[row + k]) { ok = false; break } }
+                                out[row + x] = ok
+                            }
+                        }
+                        return out
+                    }
+
+                    fun erodeV(src: BooleanArray, w: Int, h: Int, r: Int): BooleanArray {
+                        val out = BooleanArray(w * h)
+                        for (y in 0 until h) {
+                            val y0 = max(0, y - r); val y1 = min(h - 1, y + r)
+                            val row = y * w
+                            for (x in 0 until w) {
+                                var ok = true
+                                for (ny in y0..y1) { if (!src[ny * w + x]) { ok = false; break } }
+                                out[row + x] = ok
+                            }
+                        }
+                        return out
+                    }
+
+                    fun dilateH(src: BooleanArray, w: Int, h: Int, r: Int): BooleanArray {
+                        val out = BooleanArray(w * h)
+                        for (y in 0 until h) {
+                            val row = y * w
+                            for (x in 0 until w) {
+                                var hit = false
+                                val x0 = max(0, x - r); val x1 = min(w - 1, x + r)
+                                for (k in x0..x1) { if (src[row + k]) { hit = true; break } }
+                                out[row + x] = hit
+                            }
+                        }
+                        return out
+                    }
+
+                    fun dilateV(src: BooleanArray, w: Int, h: Int, r: Int): BooleanArray {
+                        val out = BooleanArray(w * h)
+                        for (y in 0 until h) {
+                            val y0 = max(0, y - r); val y1 = min(h - 1, y + r)
+                            val row = y * w
+                            for (x in 0 until w) {
+                                var hit = false
+                                for (ny in y0..y1) { if (src[ny * w + x]) { hit = true; break } }
+                                out[row + x] = hit
+                            }
+                        }
+                        return out
+                    }
+
+                    val eroded = erodeV(erodeH(bin, cw, ch, 3), cw, ch, 3)
+
+                    // Connected-component labeling (BFS) to discard floating smoke specks & detached wall text
+                    val compId = IntArray(cn)
+                    val compAreas = ArrayList<Int>(64).apply { add(0) } // 1-indexed
+                    val queue = IntArray(cn)
+                    var curId = 0
+                    var maxArea = 0
+
+                    for (i in 0 until cn) {
+                        if (eroded[i] && compId[i] == 0) {
+                            curId++
+                            var head = 0; var tail = 0
+                            compId[i] = curId
+                            queue[tail++] = i
+                            while (head < tail) {
+                                val c = queue[head++]
+                                val cx = c % cw; val cy = c / cw
+                                if (cx > 0 && eroded[c - 1] && compId[c - 1] == 0) { compId[c - 1] = curId; queue[tail++] = c - 1 }
+                                if (cx + 1 < cw && eroded[c + 1] && compId[c + 1] == 0) { compId[c + 1] = curId; queue[tail++] = c + 1 }
+                                if (cy > 0 && eroded[c - cw] && compId[c - cw] == 0) { compId[c - cw] = curId; queue[tail++] = c - cw }
+                                if (cy + 1 < ch && eroded[c + cw] && compId[c + cw] == 0) { compId[c + cw] = curId; queue[tail++] = c + cw }
+                            }
+                            compAreas.add(tail)
+                            if (tail > maxArea) maxArea = tail
+                        }
+                    }
+
+                    // Keep only main subject(s) >= 3.5% of largest component and >= 0.4% of frame
+                    val minKeepArea = max((maxArea * 0.035f).toInt(), (cn * 0.004f).toInt())
+                    val keptCore = BooleanArray(cn)
+                    var keptAny = false
+                    if (maxArea > 0) {
+                        for (i in 0 until cn) {
+                            val id = compId[i]
+                            if (id > 0 && compAreas[id] >= minKeepArea) {
+                                keptCore[i] = true
+                                keptAny = true
+                            }
+                        }
+                    }
+
+                    // Dilate surviving subject core back out (r=5) to restore exact outer edge envelope
+                    val validEnvelope = if (keptAny) dilateV(dilateH(keptCore, cw, ch, 5), cw, ch, 5) else bin
+
+                    // Step 3: Gate the crisp 1024x1024 softAlpha by validEnvelope -> razor edges, zero stray noise!
+                    val maskPixels = IntArray(n)
+                    for (y in 0 until sz) {
+                        val row = y * sz
+                        val envRow = (y ushr 1) * cw
+                        for (x in 0 until sz) {
+                            val i = row + x
+                            val v = if (validEnvelope[envRow + (x ushr 1)]) {
+                                (softAlpha[i] * 255f).toInt().coerceIn(0, 255)
+                            } else {
+                                0
+                            }
+                            maskPixels[i] = Color.rgb(v, v, v)
+                        }
                     }
                     val smallMask = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888).apply {
                         setPixels(maskPixels, 0, sz, 0, 0, sz, sz)

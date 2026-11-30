@@ -287,11 +287,14 @@ class MainActivity : AppCompatActivity() {
 
         val infoText = TextView(this).apply {
             text = """
-                Spatial3D • Version 4.7
+                Spatial3D • Version 4.7.1
                 Developer: Pratyush Waghmare (Boss)
                 Engine: OpenGL ES 2.0 + ONNX Neural AI (RMBG-1.4 & MI-GAN)
 
-                ━━ v4.7 (Current) ━━
+                ━━ v4.7.1 (Current) ━━
+                • Fixed RMBG-1.4 selecting unnecessary background pixels (smoke speckles, floating wall text, and thin paint drips) using a stricter 0.38–0.72 confidence curve, morphological opening, and connected-component island filtering
+
+                ━━ v4.7 ━━
                 • Fine-tuned MI-GAN Generative AI: upgraded ROI density to 640px, added 8-neighbor Laplacian unsharp + post-upscale detail pass, real background high-pass texture transfer (eliminates soft/blurry patches behind subjects), and tighter edge feathering
                 • Added interactive Wallpaper Crop & Adjust studio when picking Lock/Home photos: 2-finger pinch zoom, drag pan, Rule-of-Thirds grid, Zoom slider, Aspect Ratio presets (Screen, 9:16, Original, Free, 16:9, 1:1), 90° Rotate, Horizontal Flip, and AI Generative Fill (Outpaint boundaries)
 
