@@ -314,6 +314,7 @@ class MainActivity : AppCompatActivity() {
                 • Added "Adaptive Doom" clock face (Style 25): One UI 8.5/9.5-style tall condensed clock with per-digit object-aware vertical resizing that hugs the wallpaper subject's contour (e.g., shorter over a hood/head, stretching tall down open sides)
                 • Added "Adaptive Object Resize (Doom Auto-Fit)" ON/OFF toggle in Clock Studio
                 • Added "Frosted Round" clock face (Style 26): giant stacked 2-row plush pill-rounded vector digits with smoky grey faded gradient fill
+                • Fixed Static Wallpaper / Gyro subject disappearing when 3D Depth Effect is toggled OFF (now renders intact full photo with gyro parallax instead of the erased MI-GAN background)
 
                 ━━ v5.5.2 ━━
                 • Fixed overnight battery drain in Live Video mode: releases hardware MediaPlayer/MediaCodec immediately on screen-off (and after 15s behind foreground apps) so Android enters true deep sleep overnight

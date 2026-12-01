@@ -182,7 +182,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             vec2 fgUV = clamp(uv - uOffset * vec2(uIntensity * 0.62, uIntensity * 0.38), 0.001, 0.999);
             vec2 shadowUV = clamp(fgUV + uOffset * vec2(uIntensity * 0.14, uIntensity * 0.09), 0.001, 0.999);
 
-            vec3 bgColor = texture2D(uBg, bgUV).rgb;
+            vec3 bgColor = (uDepthEnabled > 0.5) ? texture2D(uBg, bgUV).rgb : texture2D(uPhoto, bgUV).rgb;
             vec4 behindTex = texture2D(uBehind, ovUV);
             vec4 frontTex = texture2D(uFront, ovUV);
             vec3 fgColor = texture2D(uPhoto, fgUV).rgb;
@@ -235,7 +235,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             vec2 ovUV = clamp(screenUV - uOffset * vec2(uIntensity * 0.16, uIntensity * 0.10), 0.001, 0.999);
             vec2 fgUV = clamp(uv - uOffset * vec2(uIntensity * 0.62, uIntensity * 0.38), 0.001, 0.999);
 
-            vec3 bgColor = texture2D(uLockBg, bgUV).rgb;
+            vec3 bgColor = (uDepthEnabled > 0.5) ? texture2D(uLockBg, bgUV).rgb : texture2D(uLockPhoto, bgUV).rgb;
             vec4 behindTex = texture2D(uLockBehind, ovUV);
             vec3 fgColor = texture2D(uLockPhoto, fgUV).rgb;
             float fgAlpha = (uDepthEnabled > 0.5) ? smoothstep(0.10, 0.90, texture2D(uLockMask, fgUV).r) : 0.0;
@@ -252,7 +252,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             vec2 ovUV = clamp(screenUV - uOffset * vec2(uIntensity * 0.16, uIntensity * 0.10), 0.001, 0.999);
             vec2 fgUV = clamp(uv - uOffset * vec2(uIntensity * 0.62, uIntensity * 0.38), 0.001, 0.999);
 
-            vec3 bgColor = texture2D(uHomeBg, bgUV).rgb;
+            vec3 bgColor = (uDepthEnabled > 0.5) ? texture2D(uHomeBg, bgUV).rgb : texture2D(uHomePhoto, bgUV).rgb;
             vec4 behindTex = texture2D(uHomeBehind, ovUV);
             vec3 fgColor = texture2D(uHomePhoto, fgUV).rgb;
             float fgAlpha = (uDepthEnabled > 0.5) ? smoothstep(0.10, 0.90, texture2D(uHomeMask, fgUV).r) : 0.0;
