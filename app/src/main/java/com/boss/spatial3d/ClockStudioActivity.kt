@@ -80,6 +80,7 @@ class ClockStudioActivity : AppCompatActivity() {
     private lateinit var switchEnable: SwitchMaterial
     private lateinit var switchShowOnHome: SwitchMaterial
     private lateinit var switchDualTone: SwitchMaterial
+    private lateinit var switchAdaptiveResize: SwitchMaterial
     private lateinit var seekClockAlpha: SeekBar
     private lateinit var tvClockAlphaVal: TextView
     private lateinit var seekSize: SeekBar
@@ -204,6 +205,7 @@ class ClockStudioActivity : AppCompatActivity() {
         switchEnable = findViewById(R.id.switchStudioEnable)
         switchShowOnHome = findViewById(R.id.switchStudioShowOnHome)
         switchDualTone = findViewById(R.id.switchStudioDualTone)
+        switchAdaptiveResize = findViewById(R.id.switchStudioAdaptiveResize)
         seekClockAlpha = findViewById(R.id.seekClockAlpha)
         tvClockAlphaVal = findViewById(R.id.tvClockAlphaVal)
         seekSize = findViewById(R.id.seekStudioSize)
@@ -377,6 +379,7 @@ class ClockStudioActivity : AppCompatActivity() {
             updatePreview()
         }
         switchDualTone.setOnCheckedChangeListener { _, checked -> config = config.copy(dualTone = checked); updatePreview() }
+        switchAdaptiveResize.setOnCheckedChangeListener { _, checked -> config = config.copy(adaptiveResize = checked); updatePreview() }
 
         seekClockAlpha.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
@@ -1035,6 +1038,7 @@ class ClockStudioActivity : AppCompatActivity() {
         switchEnable.isChecked = config.enabled
         switchShowOnHome.isChecked = config.showOnHome
         switchDualTone.isChecked = config.dualTone
+        switchAdaptiveResize.isChecked = config.adaptiveResize
         suppressSeekCallbacks = false
         syncSlidersFromConfig()
         syncTextControls()

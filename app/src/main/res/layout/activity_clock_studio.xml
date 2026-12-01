@@ -1141,6 +1141,13 @@
                         android:layout_height="wrap_content"
                         android:text="Dual Tone Digits"
                         android:textColor="#E6E1E5" />
+
+                    <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/switchStudioAdaptiveResize"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Adaptive Object Resize (Doom Auto-Fit)"
+                        android:textColor="#E6E1E5" />
                 </LinearLayout>
             </LinearLayout>
         </ScrollView>

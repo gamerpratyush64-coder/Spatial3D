@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.Camera
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.RectF
@@ -175,7 +176,8 @@ data class ClockConfig(
     val rotX: Float = 0f,
     val rotY: Float = 0f,
     val rotZ: Float = 0f,
-    val showOnHome: Boolean = false
+    val showOnHome: Boolean = false,
+    val adaptiveResize: Boolean = true
 ) {
     companion object {
         fun load(context: Context): ClockConfig {
@@ -210,7 +212,8 @@ data class ClockConfig(
                 rotX = p.getFloat("clock_rot_x", 0f).coerceIn(-55f, 55f),
                 rotY = p.getFloat("clock_rot_y", 0f).coerceIn(-55f, 55f),
                 rotZ = p.getFloat("clock_rot_z", 0f).coerceIn(-180f, 180f),
-                showOnHome = p.getBoolean("clock_show_on_home", false)
+                showOnHome = p.getBoolean("clock_show_on_home", false),
+                adaptiveResize = p.getBoolean("clock_adaptive_resize", true)
             )
         }
 
@@ -246,6 +249,7 @@ data class ClockConfig(
                 .putFloat("clock_rot_y", c.rotY.coerceIn(-55f, 55f))
                 .putFloat("clock_rot_z", c.rotZ.coerceIn(-180f, 180f))
                 .putBoolean("clock_show_on_home", c.showOnHome)
+                .putBoolean("clock_adaptive_resize", c.adaptiveResize)
                 .apply()
         }
     }
@@ -277,7 +281,9 @@ object ClockStyleRenderer {
         "Nothing Dot",
         "Pixel Bold",
         "Chromatic 3D",
-        "Retro Flip"
+        "Retro Flip",
+        "Adaptive Doom",
+        "Frosted Round"
     )
 
 
@@ -698,6 +704,8 @@ object ClockStyleRenderer {
             21 -> drawPixelBoldClock(canvas, width, cx, cy, hh, mm, infoStr, config, primaryColor, secondaryColor, infoPaint)
             22 -> drawChromatic3dClock(canvas, width, cx, cy, hh, mm, infoStr, config, typeface, primaryColor, infoPaint, alphaScale)
             23 -> drawRetroFlipClock(canvas, width, cx, cy, hh, mm, infoStr, config, typeface, primaryColor, infoPaint, alphaScale)
+            24 -> drawAdaptiveDoomClock(canvas, width, height, cx, cy, hh, mm, infoStr, config, typeface, primaryColor, infoPaint, context)
+            25 -> drawFrostedRoundClock(canvas, width, cx, cy, hh, mm, infoStr, config, baseColor, infoPaint, alphaScale)
         }
         if (has3d) canvas.restore()
     }
@@ -1604,4 +1612,382 @@ object ClockStyleRenderer {
     }
 
     private fun applyAlpha(color: Int, alpha: Int): Int = Color.argb(alpha.coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
+
+    // --- Cached Subject Top-Contour Sampler for Adaptive Doom Clock ---
+    @Volatile private var cachedContourKey: String = ""
+    @Volatile private var cachedContour: FloatArray? = null
+
+    private fun sampleSubjectTopContour(context: Context?): FloatArray? {
+        if (context == null) return null
+        val prefs = context.getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
+        val useVideo = prefs.getBoolean("use_video_bg", false)
+        val maskFile = if (useVideo) {
+            File(context.filesDir, "lock_video_depth.png").takeIf { it.exists() }
+                ?: File(context.filesDir, "depth.png")
+        } else {
+            File(context.filesDir, "depth.png").takeIf { it.exists() }
+                ?: File(context.filesDir, "lock_video_depth.png")
+        }
+        if (!maskFile.exists()) return null
+
+        val key = "${maskFile.absolutePath}_${maskFile.lastModified()}_${maskFile.length()}"
+        if (key == cachedContourKey && cachedContour != null) {
+            return cachedContour
+        }
+
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(maskFile.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) >= 96 || bounds.outHeight / (sample * 2) >= 160) sample *= 2
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample; inScaled = false }
+            val raw = BitmapFactory.decodeFile(maskFile.absolutePath, opts) ?: return null
+            val sw = 96
+            val sh = 160
+            val small = if (raw.width != sw || raw.height != sh) {
+                Bitmap.createScaledBitmap(raw, sw, sh, true).also { raw.recycle() }
+            } else raw
+
+            val pixels = IntArray(sw * sh)
+            small.getPixels(pixels, 0, sw, 0, 0, sw, sh)
+            small.recycle()
+
+            val contour = FloatArray(sw) { 1.0f }
+            for (x in 0 until sw) {
+                var foundY = 1.0f
+                for (y in 0 until sh) {
+                    val lum = (pixels[y * sw + x] shr 16) and 0xFF
+                    if (lum >= 115) {
+                        foundY = y.toFloat() / sh.toFloat()
+                        break
+                    }
+                }
+                contour[x] = foundY
+            }
+
+            // Smooth contour slightly across neighboring columns so adjacent digits scale organically
+            val smoothed = FloatArray(sw)
+            for (x in 0 until sw) {
+                var sum = 0f
+                var cnt = 0
+                for (dx in -3..3) {
+                    val nx = (x + dx).coerceIn(0, sw - 1)
+                    sum += contour[nx]
+                    cnt++
+                }
+                smoothed[x] = sum / cnt
+            }
+
+            cachedContourKey = key
+            cachedContour = smoothed
+            smoothed
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /**
+     * Style 24: Adaptive Doom (One UI 8.5 / 9.5 Adaptive Clock)
+     * Tall condensed white digits with date above. When `cfg.adaptiveResize` is ON,
+     * each digit dynamically stretches/compresses vertically to hug the subject's depth contour
+     * (shorter over Doctor Doom's hood / Batman's cowl, stretching tall down open sides!).
+     */
+    private fun drawAdaptiveDoomClock(
+        canvas: Canvas,
+        w: Int,
+        h: Int,
+        cx: Float,
+        cy: Float,
+        hh: String,
+        mm: String,
+        info: String,
+        cfg: ClockConfig,
+        tf: Typeface,
+        primaryColor: Int,
+        infoPaint: Paint,
+        context: Context?
+    ) {
+        val adaptiveTf = if (cfg.fontId == 0) {
+            try { Typeface.create("sans-serif-condensed", Typeface.BOLD) } catch (_: Exception) { tf }
+        } else tf
+
+        val baseSize = w * 0.255f * cfg.sizeFactor
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = primaryColor
+            typeface = adaptiveTf
+            textAlign = Paint.Align.CENTER
+            textSize = baseSize
+            isFakeBoldText = true
+            setShadowLayer(w * 0.008f, 0f, w * 0.004f, Color.argb(90, 0, 0, 0))
+        }
+
+        val chars = charArrayOf(hh[0], hh[1], ':', mm[0], mm[1])
+        val scaleX = 0.56f
+        val digitSlotW = baseSize * 0.50f
+        val colonSlotW = baseSize * 0.22f
+        val totalW = digitSlotW * 4f + colonSlotW
+        val startX = cx - totalW * 0.5f
+
+        val slotCenters = floatArrayOf(
+            startX + digitSlotW * 0.5f,
+            startX + digitSlotW * 1.5f,
+            startX + digitSlotW * 2.0f + colonSlotW * 0.5f,
+            startX + digitSlotW * 2.5f + colonSlotW,
+            startX + digitSlotW * 3.5f + colonSlotW
+        )
+
+        val fm = p.fontMetrics
+        val glyphH = (fm.descent - fm.ascent).coerceAtLeast(baseSize * 0.72f)
+        val topY = cy - glyphH * 0.78f
+
+        val contour = if (cfg.adaptiveResize) sampleSubjectTopContour(context) else null
+
+        // Compute per-character vertical stretch factor
+        val scalesY = FloatArray(5) { 1.62f }
+        if (cfg.adaptiveResize) {
+            if (contour != null) {
+                val nCols = contour.size
+                for (i in 0 until 5) {
+                    val nx = (slotCenters[i] / w.toFloat()).coerceIn(0.02f, 0.98f)
+                    val colIdx = (nx * (nCols - 1)).toInt().coerceIn(0, nCols - 1)
+                    // Average subject top across this digit's horizontal span
+                    var sumTop = 0f
+                    var cnt = 0
+                    for (dx in -2..2) {
+                        sumTop += contour[(colIdx + dx).coerceIn(0, nCols - 1)]
+                        cnt++
+                    }
+                    val subjTopPx = (sumTop / cnt) * h.toFloat()
+                    // Target bottom hugs the subject contour with slight natural overlap
+                    val availH = (subjTopPx + glyphH * 0.24f) - topY
+                    val ratio = (availH / glyphH).coerceIn(0.95f, 2.38f)
+                    scalesY[i] = ratio
+                }
+                // Keep colon balanced between hour and minute
+                scalesY[2] = ((scalesY[1] + scalesY[3]) * 0.5f).coerceIn(1.0f, 1.55f)
+            } else {
+                // Demo Doctor Doom stepped contour when no mask exists (e.g. style thumbnail)
+                scalesY[0] = 1.15f
+                scalesY[1] = 1.32f
+                scalesY[2] = 1.38f
+                scalesY[3] = 1.72f
+                scalesY[4] = 2.18f
+            }
+        } else {
+            // Uniform tall condensed look when Adaptive Resize toggle is OFF
+            for (i in 0 until 5) scalesY[i] = if (i == 2) 1.35f else 1.62f
+        }
+
+        // Draw each character anchored cleanly to topY so top edge stays razor-straight while bottom hugs the subject!
+        for (i in 0 until 5) {
+            val ch = chars[i].toString()
+            val scX = if (i == 2) 0.72f else scaleX
+            val scY = scalesY[i]
+            canvas.save()
+            canvas.translate(slotCenters[i], topY)
+            canvas.scale(scX, scY)
+            // Position baseline so glyph cap-top sits cleanly at y = 0
+            val drawBaseY = -fm.ascent * 0.92f
+            canvas.drawText(ch, 0f, drawBaseY, p)
+            canvas.restore()
+        }
+
+        // Date line above the clock (matching One UI 8.5 / 9.5 Adaptive Doom)
+        if (info.isNotEmpty() && cfg.datePos != 2) {
+            val maxBottom = topY + glyphH * (scalesY.maxOrNull() ?: 1.65f)
+            val dateY = if (cfg.datePos == 1) {
+                maxBottom + infoPaint.textSize * 1.45f
+            } else {
+                topY - infoPaint.textSize * 0.55f
+            }
+            val adaptiveDatePaint = Paint(infoPaint).apply {
+                textAlign = Paint.Align.CENTER
+                isFakeBoldText = true
+            }
+            canvas.drawText(info, cx, dateY, adaptiveDatePaint)
+        }
+    }
+
+    /**
+     * Style 25: Frosted Round (Grey Faded Rounded Stacked Clock)
+     * Giant stacked 2-row clock (HH over MM) drawn with thick plush pill-rounded vector strokes
+     * and a smoky frosted grey directional fade gradient matching the One UI / HyperOS frosted round aesthetic.
+     */
+    private fun drawFrostedRoundClock(
+        canvas: Canvas,
+        w: Int,
+        cx: Float,
+        cy: Float,
+        hh: String,
+        mm: String,
+        info: String,
+        cfg: ClockConfig,
+        baseColor: Int,
+        infoPaint: Paint,
+        alphaScale: Float
+    ) {
+        // Blend white default slightly toward cool frosted silver-grey; keep user tints if custom color picked
+        val isNearWhite = Color.red(baseColor) > 230 && Color.green(baseColor) > 230 && Color.blue(baseColor) > 230
+        val brightRgb = if (isNearWhite) Color.parseColor("#E4E7EC") else baseColor
+        val midRgb = if (isNearWhite) Color.parseColor("#B4B9C2") else baseColor
+        val fadeRgb = if (isNearWhite) Color.parseColor("#6E737D") else baseColor
+
+        val digitW = w * 0.275f * cfg.sizeFactor
+        val digitH = digitW * 1.38f
+        val strokeW = digitW * 0.34f
+        val colGap = digitW * 0.16f
+        val rowGap = digitH * 0.13f
+
+        val totalH = digitH * 2f + rowGap
+        val topRowTop = cy - totalH * 0.5f
+        val botRowTop = topRowTop + digitH + rowGap
+
+        val leftX = cx - digitW - colGap * 0.5f
+        val rightX = cx + colGap * 0.5f
+
+        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = strokeW
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+
+        val edgeSheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = strokeW * 0.92f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+
+        fun drawFadedRoundedDigit(ch: Char, x: Float, y: Float, fadeFromLeft: Boolean) {
+            val inset = strokeW * 0.52f
+            val rx = x + inset
+            val ry = y + inset
+            val rw = (digitW - inset * 2f).coerceAtLeast(4f)
+            val rh = (digitH - inset * 2f).coerceAtLeast(4f)
+            val path = buildRoundedDigitPath(ch, rx, ry, rw, rh)
+
+            // Smoky frosted directional fade gradient across each digit (faded translucent side -> bright frosted side)
+            val gx0 = if (fadeFromLeft) x else x + digitW
+            val gx1 = if (fadeFromLeft) x + digitW else x
+            val c0 = applyAlpha(fadeRgb, (58 * alphaScale).toInt())
+            val c1 = applyAlpha(midRgb, (165 * alphaScale).toInt())
+            val c2 = applyAlpha(brightRgb, (230 * alphaScale).toInt())
+
+            strokePaint.shader = LinearGradient(
+                gx0, y + digitH * 0.12f,
+                gx1, y + digitH * 0.92f,
+                intArrayOf(c0, c1, c2),
+                floatArrayOf(0.0f, 0.52f, 1.0f),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawPath(path, strokePaint)
+
+            // Soft subtle frosted depth gloss pass
+            edgeSheenPaint.shader = LinearGradient(
+                x, y,
+                x, y + digitH,
+                intArrayOf(
+                    applyAlpha(brightRgb, (36 * alphaScale).toInt()),
+                    applyAlpha(fadeRgb, (12 * alphaScale).toInt()),
+                    applyAlpha(brightRgb, (28 * alphaScale).toInt())
+                ),
+                floatArrayOf(0f, 0.5f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawPath(path, edgeSheenPaint)
+        }
+
+        // Top row (HH) and Bottom row (MM)
+        drawFadedRoundedDigit(hh[0], leftX, topRowTop, fadeFromLeft = true)
+        drawFadedRoundedDigit(hh[1], rightX, topRowTop, fadeFromLeft = true)
+        drawFadedRoundedDigit(mm[0], leftX, botRowTop, fadeFromLeft = true)
+        drawFadedRoundedDigit(mm[1], rightX, botRowTop, fadeFromLeft = false)
+
+        // Date below by default (matching `Dom, 18 Gen` in the frosted round reference)
+        if (info.isNotEmpty() && cfg.datePos != 2) {
+            val dateY = if (cfg.datePos == 0) {
+                // Even with default datePos=0, Frosted Round naturally places date cleanly below
+                botRowTop + digitH + infoPaint.textSize * 1.45f
+            } else {
+                botRowTop + digitH + infoPaint.textSize * 1.45f
+            }
+            val pInfo = Paint(infoPaint).apply {
+                color = applyAlpha(brightRgb, (210 * alphaScale).toInt())
+                textAlign = Paint.Align.CENTER
+                isFakeBoldText = true
+            }
+            canvas.drawText(info, cx, dateY, pInfo)
+        }
+    }
+
+    /**
+     * Builds thick, plush, pill-rounded vector digit paths (0–9) with smooth arcs and round caps.
+     */
+    private fun buildRoundedDigitPath(ch: Char, x: Float, y: Float, w: Float, h: Float): Path {
+        val p = Path()
+        val r = (w * 0.5f).coerceAtMost(h * 0.28f)
+        val cx = x + w * 0.5f
+        val midY = y + h * 0.5f
+        when (ch) {
+            '0' -> {
+                p.addRoundRect(RectF(x, y, x + w, y + h), w * 0.5f, w * 0.5f, Path.Direction.CW)
+            }
+            '1' -> {
+                // Thick rounded vertical bar with soft angled top-left hook (matches `1` in 19/08)
+                p.moveTo(x + w * 0.20f, y + h * 0.17f)
+                p.lineTo(cx + w * 0.10f, y)
+                p.lineTo(cx + w * 0.10f, y + h)
+            }
+            '2' -> {
+                p.arcTo(RectF(x, y, x + w, y + h * 0.52f), 195f, 185f, true)
+                p.cubicTo(x + w, y + h * 0.56f, x + w * 0.10f, y + h * 0.72f, x, y + h)
+                p.lineTo(x + w, y + h)
+            }
+            '3' -> {
+                p.arcTo(RectF(x + w * 0.04f, y, x + w, y + h * 0.48f), 205f, 245f, true)
+                p.arcTo(RectF(x, y + h * 0.48f, x + w, y + h), 270f, 245f, false)
+            }
+            '4' -> {
+                p.moveTo(x + w * 0.74f, y + h)
+                p.lineTo(x + w * 0.74f, y)
+                p.lineTo(x, y + h * 0.65f)
+                p.lineTo(x + w, y + h * 0.65f)
+            }
+            '5' -> {
+                p.moveTo(x + w * 0.92f, y)
+                p.lineTo(x + w * 0.10f, y)
+                p.lineTo(x + w * 0.06f, y + h * 0.44f)
+                p.arcTo(RectF(x, y + h * 0.42f, x + w, y + h), 235f, 260f, false)
+            }
+            '6' -> {
+                p.moveTo(x + w * 0.80f, y)
+                p.quadTo(x, y + h * 0.16f, x, y + h * 0.64f)
+                p.addOval(RectF(x, y + h * 0.44f, x + w, y + h), Path.Direction.CW)
+            }
+            '7' -> {
+                p.moveTo(x, y)
+                p.lineTo(x + w, y)
+                p.lineTo(x + w * 0.34f, y + h)
+            }
+            '8' -> {
+                // Soft stacked double pill loops (matches `8` in 19/08)
+                p.addOval(RectF(x + w * 0.07f, y, x + w * 0.93f, y + h * 0.48f), Path.Direction.CW)
+                p.addOval(RectF(x, y + h * 0.47f, x + w, y + h), Path.Direction.CW)
+            }
+            '9' -> {
+                // Smooth top loop + curved rounded bottom hook (matches `9` in 19/08)
+                p.addOval(RectF(x, y, x + w, y + h * 0.56f), Path.Direction.CW)
+                p.moveTo(x + w, y + h * 0.28f)
+                p.lineTo(x + w, y + h * 0.68f)
+                p.arcTo(RectF(x + w * 0.04f, y + h * 0.52f, x + w, y + h), 0f, 140f, false)
+            }
+            else -> {
+                p.addRoundRect(RectF(x, y, x + w, y + h), r, r, Path.Direction.CW)
+            }
+        }
+        return p
+    }
+
 }
