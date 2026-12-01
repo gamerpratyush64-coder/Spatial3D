@@ -85,7 +85,8 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
 
     private var activeMediaPlayer: MediaPlayer? = null
     private var activeVideoSlot = -1 // -1=none, 0=lock, 1=home
-    private var isVideoPreparing = false
+    @Volatile private var isVideoPreparing = false
+    @Volatile private var videoPrepareStartedAtMs = 0L
     @Volatile private var lastVideoFrameArrivalMs = 0L
     private var videoResumedAtMs = 0L
     private var lastWatchdogRecoverMs = 0L
@@ -478,6 +479,12 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         } catch (_: Throwable) {}
     }
 
+    fun markDecoderStaleForRebuild() {
+        // Called after long background stay (e.g. watching a movie 10-20 min) where OS reclaimed hardware MediaCodec
+        videoNeedsRecover = true
+        isVideoPreparing = false
+    }
+
     fun resumeVideo() {
         if (!useVideoBg || !isSurfaceVisible) return
         if (isBatterySaverPaused) { pauseVideo(); return }
@@ -490,7 +497,12 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             return
         }
 
-        if (isVideoPreparing) return
+        if (isVideoPreparing) {
+            if ((SystemClock.uptimeMillis() - videoPrepareStartedAtMs) < 2500L) return
+            isVideoPreparing = false
+            startSingleSlotVideoPlayer(targetSlot)
+            return
+        }
 
         try {
             val mp = activeMediaPlayer
@@ -550,7 +562,8 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
 
         activeVideoSlot = chosenSlot
         isVideoPreparing = true
-        videoResumedAtMs = SystemClock.uptimeMillis()
+        videoPrepareStartedAtMs = SystemClock.uptimeMillis()
+        videoResumedAtMs = videoPrepareStartedAtMs
 
         try {
             activeMediaPlayer = MediaPlayer().apply {
@@ -570,12 +583,23 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
                     onRequestAnotherFrame?.invoke()
                     true
                 }
+                setOnCompletionListener { mp ->
+                    try {
+                        if (isSurfaceVisible && !isBatterySaverPaused) {
+                            mp.seekTo(0)
+                            mp.start()
+                        }
+                    } catch (_: Throwable) {
+                        videoNeedsRecover = true
+                    }
+                }
                 setOnPreparedListener { mp ->
                     isVideoPreparing = false
-                    videoResumedAtMs = SystemClock.uptimeMillis()
-                    lastVideoFrameArrivalMs = SystemClock.uptimeMillis()
+                    val now = SystemClock.uptimeMillis()
+                    videoResumedAtMs = now
+                    lastVideoFrameArrivalMs = now
                     try {
-                        if (isSurfaceVisible) mp.start()
+                        if (isSurfaceVisible && !isBatterySaverPaused) mp.start()
                     } catch (_: Throwable) {
                         videoNeedsRecover = true
                     }
@@ -634,6 +658,10 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             if (isSurfaceVisible && isBatterySaverPaused) {
                 try { if (activeMediaPlayer?.isPlaying == true) activeMediaPlayer?.pause() } catch (_: Throwable) {}
             } else if (isSurfaceVisible) {
+                if (isVideoPreparing && (nowMs - videoPrepareStartedAtMs) > 2500L) {
+                    isVideoPreparing = false
+                    videoNeedsRecover = true
+                }
                 if (videoNeedsRecover || activeMediaPlayer == null || activeVideoSlot != desiredSlot) {
                     videoNeedsRecover = false
                     startSingleSlotVideoPlayer(desiredSlot)

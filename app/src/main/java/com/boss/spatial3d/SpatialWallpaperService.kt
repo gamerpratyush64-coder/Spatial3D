@@ -54,6 +54,7 @@ class SpatialWallpaperService : WallpaperService() {
         private var unlockTimestampMs = 0L
         private var screenOnTimestampMs = 0L
         private var wasAwakeOnLockscreen = false
+        private var hiddenSinceMs = 0L
         private var lastTextureSignature = ""
         private var lastOverlaySignature = ""
 
@@ -191,7 +192,7 @@ class SpatialWallpaperService : WallpaperService() {
                     }
                     PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> {
                         val prefs = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
-                        val detect = prefs.getBoolean("video_battery_saver_detect", true)
+                        val detect = prefs.getBoolean("video_battery_saver_detect", false)
                         val pauseNow = detect && powerManager.isPowerSaveMode
                         renderer.isBatterySaverPaused = pauseNow
                         setRenderBoost(false)
@@ -316,7 +317,7 @@ class SpatialWallpaperService : WallpaperService() {
                 val targetVideoFps = AppThemeConfig.getSavedVideoTargetFps(applicationContext)
                 renderer.displayMaxFps = maxDisplayHz
                 renderer.videoTargetFps = targetVideoFps
-                val detectBatterySaver = prefs.getBoolean("video_battery_saver_detect", true)
+                val detectBatterySaver = prefs.getBoolean("video_battery_saver_detect", false)
                 renderer.isBatterySaverPaused = detectBatterySaver && powerManager.isPowerSaveMode
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
                     try {
@@ -390,7 +391,12 @@ class SpatialWallpaperService : WallpaperService() {
                     smoothX = 0f; smoothY = 0f; lastRenderedX = 0f; lastRenderedY = 0f
                     renderer.tiltX = 0f; renderer.tiltY = 0f
                 }
+                val wasHiddenLong = hiddenSinceMs > 0L && (SystemClock.uptimeMillis() - hiddenSinceMs) >= 20_000L
+                hiddenSinceMs = 0L
                 renderer.isSurfaceVisible = true
+                if (wasHiddenLong && renderer.useVideoBg) {
+                    renderer.markDecoderStaleForRebuild()
+                }
                 if (isGlPaused) {
                     isGlPaused = false
                     glSurfaceView?.onResume()
@@ -408,6 +414,7 @@ class SpatialWallpaperService : WallpaperService() {
                 mainHandler.removeCallbacks(secondTickRunnable)
                 setRenderBoost(false)
                 sensorManager.unregisterListener(this)
+                hiddenSinceMs = SystemClock.uptimeMillis()
                 renderer.isSurfaceVisible = false
                 renderer.pauseVideo()
 

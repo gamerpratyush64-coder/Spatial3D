@@ -306,11 +306,15 @@ class MainActivity : AppCompatActivity() {
 
         val infoText = TextView(this).apply {
             text = """
-                Spatial3D • Version 5.5
+                Spatial3D • Version 5.5.1
                 Developer: dev.pr@tyush.404
                 Engine: OpenGL ES 2.0 + ONNX Neural AI (RMBG-1.4 & MI-GAN)
 
-                ━━ v5.5 (Current) ━━
+                ━━ v5.5.1 (Current) ━━
+                • Fixed Live Video staying paused after watching long movies/videos (10–20+ min): automatically rebuilds a fresh hardware MediaPlayer when returning after ≥20s in the background, added a 2.5s prepareAsync() anti-deadlock timeout, and added OnCompletionListener loop recovery
+                • Changed Battery Saver Detection default to OFF (opt-in) so low-battery Power Save Mode never silently freezes live video unless you turn it ON
+
+                ━━ v5.5 ━━
                 • Device-Specific Video Refresh Rate Slider: auto-detects each phone's maximum display refresh rate (60Hz → max 60 FPS, 90Hz → max 90 FPS, 120Hz → max 120 FPS, 144Hz → max 144 FPS) and hints Surface.setFrameRate() on Android 11+
                 • Unified v5.x Material You theming across every screen, new v5.4/v5.5 control, Recent Packages, Always-On Display, and Unlock Transitions dialogs + fixed multi-switch accent re-tinting
 
