@@ -74,13 +74,74 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="v5.6"
+                    android:text="v5.7"
                     android:textColor="#D0BCFF"
                     android:textSize="12sp"
                     android:textStyle="bold" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
     </LinearLayout>
+
+    <!-- Equal-Status Top Mode Switcher: Static 3D | Live Video -->
+    <com.google.android.material.card.MaterialCardView
+        android:layout_width="match_parent"
+        android:layout_height="46dp"
+        android:layout_marginStart="16dp"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="10dp"
+        app:cardBackgroundColor="#16171C"
+        app:cardCornerRadius="23dp"
+        app:cardElevation="0dp"
+        app:strokeColor="#282A34"
+        app:strokeWidth="1dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="horizontal"
+            android:padding="4dp">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnModeTabStatic"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="3dp"
+                android:layout_weight="1"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="Static 3D"
+                android:textColor="#381E72"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                app:backgroundTint="#D0BCFF"
+                app:cornerRadius="19dp"
+                app:icon="@drawable/ic_oos_behind"
+                app:iconGravity="textStart"
+                app:iconPadding="6dp"
+                app:iconSize="16dp"
+                app:iconTint="#381E72" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnModeTabLive"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="3dp"
+                android:layout_weight="1"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="Live Video"
+                android:textColor="#A0ABC0"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                app:backgroundTint="@android:color/transparent"
+                app:cornerRadius="19dp"
+                app:icon="@drawable/ic_oos_video"
+                app:iconGravity="textStart"
+                app:iconPadding="6dp"
+                app:iconSize="16dp"
+                app:iconTint="#A0ABC0" />
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
 
     <!-- Scrollable Grouped Cards -->
     <ScrollView
@@ -556,7 +617,7 @@
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Always-On Display"
+                                    android:text="Static Always-On Display"
                                     android:textColor="#FFFFFF"
                                     android:textSize="15sp"
                                     android:textStyle="bold" />
@@ -614,39 +675,6 @@
                         android:layout_width="match_parent"
                         android:layout_height="76dp"
                         android:orientation="horizontal">
-
-                        <com.google.android.material.card.MaterialCardView
-                            android:id="@+id/tileLiveVideo"
-                            android:layout_width="0dp"
-                            android:layout_height="match_parent"
-                            android:layout_marginEnd="6dp"
-                            android:layout_weight="1"
-                            app:cardBackgroundColor="#20212A"
-                            app:cardCornerRadius="16dp"
-                            app:cardElevation="0dp">
-
-                            <LinearLayout
-                                android:layout_width="match_parent"
-                                android:layout_height="match_parent"
-                                android:gravity="center"
-                                android:orientation="vertical">
-
-                                <ImageView
-                                    android:layout_width="21dp"
-                                    android:layout_height="21dp"
-                                    android:layout_marginBottom="6dp"
-                                    android:src="@drawable/ic_oos_video"
-                                    app:tint="#D0BCFF" />
-
-                                <TextView
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:text="Live Video"
-                                    android:textColor="#FFFFFF"
-                                    android:textSize="11.5sp"
-                                    android:textStyle="bold" />
-                            </LinearLayout>
-                        </com.google.android.material.card.MaterialCardView>
 
                         <com.google.android.material.card.MaterialCardView
                             android:id="@+id/tileDualMode"
@@ -870,7 +898,7 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="1dp"
-                                android:text="Turn OFF to remove clock face on Static &amp; Live wallpapers"
+                                android:text="Turn OFF to remove clock face on Static wallpapers"
                                 android:textColor="#A0ABC0"
                                 android:textSize="11.5sp" />
                         </LinearLayout>
@@ -956,7 +984,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:gravity="center"
-                android:text="Spatial3D v5.6 • Developed by dev.pr@tyush.404"
+                android:text="Spatial3D v5.7 • Developed by dev.pr@tyush.404"
                 android:textColor="#6B7080"
                 android:textSize="11sp" />
         </LinearLayout>
@@ -978,7 +1006,7 @@
             android:layout_height="52dp"
             android:insetTop="0dp"
             android:insetBottom="0dp"
-            android:text="Apply 3D Live Wallpaper"
+            android:text="Apply Static 3D Wallpaper"
             android:textColor="#381E72"
             android:textSize="14.5sp"
             android:textStyle="bold"

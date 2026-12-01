@@ -1060,8 +1060,8 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         val lowRam = AppThemeConfig.isLowRamMode(context)
         val cw = AppThemeConfig.getOverlayWidth(context)
         val ch = (cw / screenRatio).toInt().coerceIn(320, if (lowRam) (cw * 2.4f).toInt().coerceAtMost(1680) else 1680)
-        val lockTexts = CustomTextStore.load(context, "lock")
-        val homeTexts = CustomTextStore.load(context, "home")
+        val lockTexts = CustomTextStore.load(context, if (useVideoBg) "live_lock" else "lock")
+        val homeTexts = CustomTextStore.load(context, if (useVideoBg) "live_home" else "home")
 
         // Lockscreen Behind & Front
         renderOverlayToTex(lockTextures[3], cw, ch) { c ->

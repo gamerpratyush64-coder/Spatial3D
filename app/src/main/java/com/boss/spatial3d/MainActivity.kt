@@ -249,8 +249,12 @@ class MainActivity : AppCompatActivity() {
         findViewById<MaterialCardView>(R.id.cardAodStudio).setOnClickListener { showAodDialog() }
         findViewById<MaterialButton>(R.id.btnApply3D).setOnClickListener { applyLiveWallpaper() }
 
-        findViewById<MaterialCardView>(R.id.tileLiveVideo).setOnClickListener {
-            startActivity(Intent(this, LiveVideoActivity::class.java))
+        findViewById<MaterialButton>(R.id.btnModeTabLive).setOnClickListener {
+            startActivity(Intent(this, LiveVideoActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+            })
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
         }
         findViewById<MaterialCardView>(R.id.tileDualMode).setOnClickListener {
             val current = prefs.getBoolean("use_separate_home", true)
@@ -306,11 +310,15 @@ class MainActivity : AppCompatActivity() {
 
         val infoText = TextView(this).apply {
             text = """
-                Spatial3D • Version 5.6
+                Spatial3D • Version 5.7
                 Developer: dev.pr@tyush.404
                 Engine: OpenGL ES 2.0 + ONNX Neural AI (RMBG-1.4 & MI-GAN)
 
-                ━━ v5.6 (Current) ━━
+                ━━ v5.7 (Current) ━━
+                • Equal Top-Level Static 3D & Live Video UI: elevated Live Video out from below Static into a 50/50 top segmented mode switcher ([ Static 3D | Live Video ]) with identical Personalize header, Studio & Customization cards, and sticky Apply pill
+                • 100% Independent Clock Faces, Custom Texts, Always-On Display (AOD), and Apply Buttons for Static 3D vs Live Video (changing a clock face, AOD, or applying in one mode never touches the other!)
+
+                ━━ v5.6 ━━
                 • Added "Adaptive Doom" clock face (Style 25): One UI 8.5/9.5-style tall condensed clock with per-digit object-aware vertical resizing that hugs the wallpaper subject's contour (e.g., shorter over a hood/head, stretching tall down open sides)
                 • Added "Adaptive Object Resize (Doom Auto-Fit)" ON/OFF toggle in Clock Studio
                 • Added "Frosted Round" clock face (Style 26): giant stacked 2-row plush pill-rounded vector digits with smoky grey faded gradient fill
@@ -1147,7 +1155,7 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun openClockStudio() { startActivity(Intent(this, ClockStudioActivity::class.java)) }
+    private fun openClockStudio() { startActivity(Intent(this, ClockStudioActivity::class.java).apply { putExtra("is_live", false) }) }
 
     private fun showMagicMaskChooser() {
         if (!DepthGenerator.hasAnyWallpaper(this)) {
@@ -1418,7 +1426,7 @@ class MainActivity : AppCompatActivity() {
             .setNeutralButton("Preview Now") { _, _ ->
                 AodConfig.save(this, cfg)
                 updateAodBadge()
-                startActivity(Intent(this, AodActivity::class.java))
+                startActivity(Intent(this, AodActivity::class.java).apply { putExtra("is_live", false) })
             }
             .setNegativeButton("Cancel", null)
             .create()).show()
@@ -1526,9 +1534,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyLiveWallpaper() {
-        if (!DepthGenerator.hasAnyWallpaper(this)) {
-            Toast.makeText(this, "Pick a Lockscreen or Homescreen wallpaper first!", Toast.LENGTH_SHORT).show()
+        val hasStatic = File(filesDir, "photo.png").exists() || File(filesDir, "home_photo.png").exists()
+        if (!hasStatic) {
+            Toast.makeText(this, "Pick a Static Lockscreen or Homescreen photo first!", Toast.LENGTH_SHORT).show()
             return
+        }
+        getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).edit()
+            .putBoolean("use_video_bg", false)
+            .apply()
+        val staticAod = AodConfig.load(this, false)
+        if (staticAod.enabled) {
+            try { ContextCompat.startForegroundService(this, Intent(this, AodService::class.java)) } catch (_: Exception) {}
+        } else {
+            try { stopService(Intent(this, AodService::class.java)) } catch (_: Exception) {}
         }
         try {
             val intent = Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).apply {

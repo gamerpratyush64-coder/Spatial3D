@@ -48,8 +48,12 @@ data class CustomTextItem(
 )
 
 object CustomTextStore {
-    private fun keyFor(target: String): String =
-        if (target == "home") "home_custom_texts_json" else "lock_custom_texts_json"
+    private fun keyFor(target: String): String = when (target) {
+        "home" -> "home_custom_texts_json"
+        "live_lock" -> "live_lock_custom_texts_json"
+        "live_home" -> "live_home_custom_texts_json"
+        else -> "lock_custom_texts_json"
+    }
 
     fun load(context: Context, target: String = "lock"): MutableList<CustomTextItem> {
         val p = context.getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
@@ -180,77 +184,95 @@ data class ClockConfig(
     val adaptiveResize: Boolean = true
 ) {
     companion object {
-        fun load(context: Context): ClockConfig {
+        private fun pfx(isLive: Boolean): String = if (isLive) "live_" else ""
+
+        fun loadActive(context: Context): ClockConfig {
+            val isLive = context.getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
+                .getBoolean("use_video_bg", false)
+            return load(context, isLive)
+        }
+
+        fun load(context: Context, isLive: Boolean = false): ClockConfig {
             val p = context.getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
+            if (isLive && !p.getBoolean("live_clock_initialized", false)) {
+                // First-time seed from static clock so Live starts with a clean usable clock, then stays 100% separate!
+                val initial = load(context, false)
+                save(context, initial, true)
+                p.edit().putBoolean("live_clock_initialized", true).apply()
+                return initial
+            }
+            val pre = pfx(isLive)
             return ClockConfig(
-                enabled = p.getBoolean("clock_enabled", true),
-                style = p.getInt("clock_style", 0),
-                customClockId = p.getString("clock_custom_id", null),
-                customFontPath = p.getString("clock_custom_font", null),
-                stacked = p.getBoolean("clock_stacked", false),
-                dualTone = p.getBoolean("clock_dual_tone", true),
-                datePos = p.getInt("clock_date_pos", 0),
-                fontId = p.getInt("clock_font", 0),
-                colorInt = p.getInt("clock_color_int", Color.WHITE),
-                autoColor = p.getBoolean("clock_auto_color", false),
-                clockAlphaPct = p.getInt("clock_alpha_pct", 100).coerceIn(10, 100),
-                sizeFactor = p.getFloat("clock_size", 1.0f),
-                xPos = p.getFloat("clock_x", 0.50f),
-                yPos = p.getFloat("clock_y", 0.36f),
-                behindSubject = p.getBoolean("clock_behind", true),
-                alignment = p.getInt("clock_align", 0),
-                infoMode = p.getInt("clock_info_mode", 0),
-                showBattery = p.getBoolean("clock_show_bat", true),
-                showAlarm = p.getBoolean("clock_show_alarm", true),
-                showWeekday = p.getBoolean("clock_show_weekday", true),
-                customText = p.getString("clock_custom_text", "") ?: "",
-                customTextSize = p.getFloat("clock_custom_text_size", 1.0f),
-                customTextX = p.getFloat("clock_custom_text_x", 0.50f),
-                customTextY = p.getFloat("clock_custom_text_y", 0.62f),
-                customTextFontId = p.getInt("clock_custom_text_font", 0),
-                customTextBehind = p.getBoolean("clock_text_behind", true),
-                rotX = p.getFloat("clock_rot_x", 0f).coerceIn(-55f, 55f),
-                rotY = p.getFloat("clock_rot_y", 0f).coerceIn(-55f, 55f),
-                rotZ = p.getFloat("clock_rot_z", 0f).coerceIn(-180f, 180f),
-                showOnHome = p.getBoolean("clock_show_on_home", false),
-                adaptiveResize = p.getBoolean("clock_adaptive_resize", true)
+                enabled = p.getBoolean("${pre}clock_enabled", true),
+                style = p.getInt("${pre}clock_style", 0),
+                customClockId = p.getString("${pre}clock_custom_id", null),
+                customFontPath = p.getString("${pre}clock_custom_font", null),
+                stacked = p.getBoolean("${pre}clock_stacked", false),
+                dualTone = p.getBoolean("${pre}clock_dual_tone", true),
+                datePos = p.getInt("${pre}clock_date_pos", 0),
+                fontId = p.getInt("${pre}clock_font", 0),
+                colorInt = p.getInt("${pre}clock_color_int", Color.WHITE),
+                autoColor = p.getBoolean("${pre}clock_auto_color", false),
+                clockAlphaPct = p.getInt("${pre}clock_alpha_pct", 100).coerceIn(10, 100),
+                sizeFactor = p.getFloat("${pre}clock_size", 1.0f),
+                xPos = p.getFloat("${pre}clock_x", 0.50f),
+                yPos = p.getFloat("${pre}clock_y", 0.36f),
+                behindSubject = p.getBoolean("${pre}clock_behind", true),
+                alignment = p.getInt("${pre}clock_align", 0),
+                infoMode = p.getInt("${pre}clock_info_mode", 0),
+                showBattery = p.getBoolean("${pre}clock_show_bat", true),
+                showAlarm = p.getBoolean("${pre}clock_show_alarm", true),
+                showWeekday = p.getBoolean("${pre}clock_show_weekday", true),
+                customText = p.getString("${pre}clock_custom_text", "") ?: "",
+                customTextSize = p.getFloat("${pre}clock_custom_text_size", 1.0f),
+                customTextX = p.getFloat("${pre}clock_custom_text_x", 0.50f),
+                customTextY = p.getFloat("${pre}clock_custom_text_y", 0.62f),
+                customTextFontId = p.getInt("${pre}clock_custom_text_font", 0),
+                customTextBehind = p.getBoolean("${pre}clock_text_behind", true),
+                rotX = p.getFloat("${pre}clock_rot_x", 0f).coerceIn(-55f, 55f),
+                rotY = p.getFloat("${pre}clock_rot_y", 0f).coerceIn(-55f, 55f),
+                rotZ = p.getFloat("${pre}clock_rot_z", 0f).coerceIn(-180f, 180f),
+                showOnHome = p.getBoolean("${pre}clock_show_on_home", false),
+                adaptiveResize = p.getBoolean("${pre}clock_adaptive_resize", true)
             )
         }
 
-        fun save(context: Context, c: ClockConfig) {
-            context.getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).edit()
-                .putBoolean("clock_enabled", c.enabled)
-                .putInt("clock_style", c.style)
-                .putString("clock_custom_id", c.customClockId)
-                .putString("clock_custom_font", c.customFontPath)
-                .putBoolean("clock_stacked", c.stacked)
-                .putBoolean("clock_dual_tone", c.dualTone)
-                .putInt("clock_date_pos", c.datePos)
-                .putInt("clock_font", c.fontId)
-                .putInt("clock_color_int", c.colorInt)
-                .putBoolean("clock_auto_color", c.autoColor)
-                .putInt("clock_alpha_pct", c.clockAlphaPct.coerceIn(10, 100))
-                .putFloat("clock_size", c.sizeFactor)
-                .putFloat("clock_x", c.xPos)
-                .putFloat("clock_y", c.yPos)
-                .putBoolean("clock_behind", c.behindSubject)
-                .putInt("clock_align", c.alignment)
-                .putInt("clock_info_mode", c.infoMode)
-                .putBoolean("clock_show_bat", c.showBattery)
-                .putBoolean("clock_show_alarm", c.showAlarm)
-                .putBoolean("clock_show_weekday", c.showWeekday)
-                .putString("clock_custom_text", c.customText)
-                .putFloat("clock_custom_text_size", c.customTextSize)
-                .putFloat("clock_custom_text_x", c.customTextX)
-                .putFloat("clock_custom_text_y", c.customTextY)
-                .putInt("clock_custom_text_font", c.customTextFontId)
-                .putBoolean("clock_text_behind", c.customTextBehind)
-                .putFloat("clock_rot_x", c.rotX.coerceIn(-55f, 55f))
-                .putFloat("clock_rot_y", c.rotY.coerceIn(-55f, 55f))
-                .putFloat("clock_rot_z", c.rotZ.coerceIn(-180f, 180f))
-                .putBoolean("clock_show_on_home", c.showOnHome)
-                .putBoolean("clock_adaptive_resize", c.adaptiveResize)
-                .apply()
+        fun save(context: Context, c: ClockConfig, isLive: Boolean = false) {
+            val pre = pfx(isLive)
+            val ed = context.getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).edit()
+                .putBoolean("${pre}clock_enabled", c.enabled)
+                .putInt("${pre}clock_style", c.style)
+                .putString("${pre}clock_custom_id", c.customClockId)
+                .putString("${pre}clock_custom_font", c.customFontPath)
+                .putBoolean("${pre}clock_stacked", c.stacked)
+                .putBoolean("${pre}clock_dual_tone", c.dualTone)
+                .putInt("${pre}clock_date_pos", c.datePos)
+                .putInt("${pre}clock_font", c.fontId)
+                .putInt("${pre}clock_color_int", c.colorInt)
+                .putBoolean("${pre}clock_auto_color", c.autoColor)
+                .putInt("${pre}clock_alpha_pct", c.clockAlphaPct.coerceIn(10, 100))
+                .putFloat("${pre}clock_size", c.sizeFactor)
+                .putFloat("${pre}clock_x", c.xPos)
+                .putFloat("${pre}clock_y", c.yPos)
+                .putBoolean("${pre}clock_behind", c.behindSubject)
+                .putInt("${pre}clock_align", c.alignment)
+                .putInt("${pre}clock_info_mode", c.infoMode)
+                .putBoolean("${pre}clock_show_bat", c.showBattery)
+                .putBoolean("${pre}clock_show_alarm", c.showAlarm)
+                .putBoolean("${pre}clock_show_weekday", c.showWeekday)
+                .putString("${pre}clock_custom_text", c.customText)
+                .putFloat("${pre}clock_custom_text_size", c.customTextSize)
+                .putFloat("${pre}clock_custom_text_x", c.customTextX)
+                .putFloat("${pre}clock_custom_text_y", c.customTextY)
+                .putInt("${pre}clock_custom_text_font", c.customTextFontId)
+                .putBoolean("${pre}clock_text_behind", c.customTextBehind)
+                .putFloat("${pre}clock_rot_x", c.rotX)
+                .putFloat("${pre}clock_rot_y", c.rotY)
+                .putFloat("${pre}clock_rot_z", c.rotZ)
+                .putBoolean("${pre}clock_show_on_home", c.showOnHome)
+                .putBoolean("${pre}clock_adaptive_resize", c.adaptiveResize)
+            if (isLive) ed.putBoolean("live_clock_initialized", true)
+            ed.apply()
         }
     }
 }

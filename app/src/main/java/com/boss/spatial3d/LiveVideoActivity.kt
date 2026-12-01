@@ -7,25 +7,29 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.SeekBar
-import androidx.appcompat.app.AlertDialog
 import android.graphics.Color
 import android.graphics.SurfaceTexture
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.Surface
 import android.view.TextureView
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
@@ -54,6 +58,7 @@ class LiveVideoActivity : AppCompatActivity() {
     private lateinit var btnMaskHome: TextView
     private lateinit var tvLockMeta: TextView
     private lateinit var tvLiveModeBadge: TextView
+    private lateinit var tvLiveAodSub: TextView
     private lateinit var switchPreventPause: SwitchMaterial
     private lateinit var switchPreserveEgl: SwitchMaterial
     private lateinit var switchDualLive: SwitchMaterial
@@ -61,15 +66,15 @@ class LiveVideoActivity : AppCompatActivity() {
     private lateinit var switchDynamicTracking: SwitchMaterial
     private lateinit var tvDualHint: TextView
     private lateinit var tvVideoFpsValue: TextView
+    private lateinit var tvVideoFpsHint: TextView
     private lateinit var seekVideoFps: SeekBar
     private lateinit var switchBatterySaverDetect: SwitchMaterial
     private lateinit var switchLiveShowClock: SwitchMaterial
     private lateinit var liveRecentsEmpty: TextView
     private lateinit var liveRecentsContainer: LinearLayout
-    private lateinit var tvVideoFpsHint: TextView
+
     private var deviceMaxHz = 60
     private var fpsOptions = intArrayOf(15, 24, 30, 45, 60)
-
     private var pendingTarget = "lock"
     private var previewPlayer: MediaPlayer? = null
     private var previewSurface: Surface? = null
@@ -107,7 +112,6 @@ class LiveVideoActivity : AppCompatActivity() {
                     }
 
                     val prefs = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).edit()
-                        .putBoolean("use_video_bg", true)
                     if (target == "home") prefs.putBoolean("use_separate_home_video", true)
                     prefs.apply()
 
@@ -146,6 +150,7 @@ class LiveVideoActivity : AppCompatActivity() {
         btnMaskHome = findViewById(R.id.btnMaskHomeVideoPill)
         tvLockMeta = findViewById(R.id.tvLockVideoMeta)
         tvLiveModeBadge = findViewById(R.id.tvLiveModeBadge)
+        tvLiveAodSub = findViewById(R.id.tvLiveAodSub)
         switchPreventPause = findViewById(R.id.switchPreventVideoPause)
         switchPreserveEgl = findViewById(R.id.switchPreserveEgl)
         switchDualLive = findViewById(R.id.switchDualLiveVideo)
@@ -155,17 +160,27 @@ class LiveVideoActivity : AppCompatActivity() {
         tvVideoFpsValue = findViewById(R.id.tvVideoFpsValue)
         tvVideoFpsHint = findViewById(R.id.tvVideoFpsHint)
         seekVideoFps = findViewById(R.id.seekVideoFps)
-        deviceMaxHz = AppThemeConfig.getDeviceMaxRefreshRate(this)
-        fpsOptions = AppThemeConfig.getVideoFpsOptions(this)
-        seekVideoFps.max = fpsOptions.lastIndex
-        tvVideoFpsHint.text = "Display max: ${deviceMaxHz}Hz • Steps: ${fpsOptions.joinToString(" / ")} FPS (lower saves battery)"
         switchBatterySaverDetect = findViewById(R.id.switchBatterySaverDetect)
         switchLiveShowClock = findViewById(R.id.switchLiveShowClock)
         liveRecentsEmpty = findViewById(R.id.liveRecentsEmpty)
         liveRecentsContainer = findViewById(R.id.liveRecentsContainer)
 
-        findViewById<MaterialButton>(R.id.btnLiveBack).setOnClickListener { finish() }
-        findViewById<MaterialButton>(R.id.btnCancelLiveVideo).setOnClickListener { finish() }
+        deviceMaxHz = AppThemeConfig.getDeviceMaxRefreshRate(this)
+        fpsOptions = AppThemeConfig.getVideoFpsOptions(this)
+        seekVideoFps.max = fpsOptions.lastIndex
+        tvVideoFpsHint.text = "Display max: ${deviceMaxHz}Hz • Steps: ${fpsOptions.joinToString(" / ")} FPS (lower saves battery)"
+
+        // Top Bar & Equal Mode Switcher
+        findViewById<MaterialCardView>(R.id.btnLiveSettingsTag).setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
+        findViewById<MaterialButton>(R.id.btnLiveTabStatic).setOnClickListener {
+            startActivity(Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+            })
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+        }
 
         val launchLockPicker = View.OnClickListener {
             pendingTarget = "lock"
@@ -183,17 +198,13 @@ class LiveVideoActivity : AppCompatActivity() {
             if (File(filesDir, "bg_video.mp4").exists()) {
                 activePreviewTarget = "lock"
                 startLiveCardPreview()
-            } else {
-                launchLockPicker.onClick(it)
-            }
+            } else launchLockPicker.onClick(it)
         }
         findViewById<MaterialCardView>(R.id.cardHomeVideo).setOnClickListener {
             if (File(filesDir, "home_video.mp4").exists()) {
                 activePreviewTarget = "home"
                 startLiveCardPreview()
-            } else {
-                launchHomePicker.onClick(it)
-            }
+            } else launchHomePicker.onClick(it)
         }
 
         btnClearLock.setOnClickListener {
@@ -234,14 +245,23 @@ class LiveVideoActivity : AppCompatActivity() {
         btnMaskLock.setOnClickListener { openVideoMagicMask("lock") }
         btnMaskHome.setOnClickListener { openVideoMagicMask("home") }
 
+        // Separate Live Clock & Text Studio (is_live = true -> NEVER affects Static Clock/Text!)
         findViewById<TextView>(R.id.btnLiveHomeTextPill).setOnClickListener {
-            getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).edit().putBoolean("use_video_bg", true).apply()
-            startActivity(Intent(this, ClockStudioActivity::class.java).apply { putExtra("target", "home") })
+            startActivity(Intent(this, ClockStudioActivity::class.java).apply {
+                putExtra("target", "home")
+                putExtra("is_live", true)
+            })
+        }
+        findViewById<MaterialCardView>(R.id.cardLiveClockStudio).setOnClickListener {
+            startActivity(Intent(this, ClockStudioActivity::class.java).apply {
+                putExtra("target", "lock")
+                putExtra("is_live", true)
+            })
         }
 
-        findViewById<MaterialCardView>(R.id.cardLiveClockStudio).setOnClickListener {
-            getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).edit().putBoolean("use_video_bg", true).apply()
-            startActivity(Intent(this, ClockStudioActivity::class.java).apply { putExtra("target", "lock") })
+        // Separate Live Always-On Display (NEVER affects Static AOD!)
+        findViewById<MaterialCardView>(R.id.cardLiveAodStudio).setOnClickListener {
+            showLiveAodDialog()
         }
 
         findViewById<MaterialCardView>(R.id.cardLiveMirror).setOnClickListener {
@@ -272,7 +292,7 @@ class LiveVideoActivity : AppCompatActivity() {
         switchDepthEffect.isChecked = prefs.getBoolean("depth_effect_enabled", true)
         switchDynamicTracking.isChecked = prefs.getBoolean("dynamic_video_tracking", true)
         switchBatterySaverDetect.isChecked = prefs.getBoolean("video_battery_saver_detect", false)
-        switchLiveShowClock.isChecked = prefs.getBoolean("clock_enabled", true)
+        switchLiveShowClock.isChecked = ClockConfig.load(this, true).enabled
 
         val savedFps = AppThemeConfig.getSavedVideoTargetFps(this)
         val fpsIdx = fpsOptions.indexOfFirst { it >= savedFps }.let { if (it < 0) fpsOptions.lastIndex else it }
@@ -288,49 +308,22 @@ class LiveVideoActivity : AppCompatActivity() {
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
 
-        switchBatterySaverDetect.setOnCheckedChangeListener { _, checked ->
-            prefs.edit().putBoolean("video_battery_saver_detect", checked).apply()
-        }
-        switchLiveShowClock.setOnCheckedChangeListener { _, checked ->
-            prefs.edit().putBoolean("clock_enabled", checked).apply()
-        }
-        findViewById<MaterialButton>(R.id.btnSaveLivePackage).setOnClickListener {
-            lockProgress.visibility = View.VISIBLE
-            lifecycleScope.launch {
-                try {
-                    val savedId = DepthGenerator.saveCurrentLiveVideoPackage(this@LiveVideoActivity)
-                    if (savedId != null) {
-                        refreshLiveRecents()
-                        Toast.makeText(this@LiveVideoActivity, "Saved to Recent Live Packages!", Toast.LENGTH_SHORT).show()
-                    } else {
-                        Toast.makeText(this@LiveVideoActivity, "Pick a Lock or Home video first", Toast.LENGTH_SHORT).show()
-                    }
-                } catch (e: Throwable) {
-                    Toast.makeText(this@LiveVideoActivity, "Save error: ${e.message}", Toast.LENGTH_LONG).show()
-                } finally {
-                    lockProgress.visibility = View.GONE
-                }
-            }
-        }
-
         updateDualHint(switchDualLive.isChecked)
 
-        switchPreventPause.setOnCheckedChangeListener { _, checked ->
-            prefs.edit().putBoolean("prevent_video_pause", checked).apply()
-        }
-        switchPreserveEgl.setOnCheckedChangeListener { _, checked ->
-            prefs.edit().putBoolean("preserve_egl_context", checked).apply()
-        }
+        switchPreventPause.setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("prevent_video_pause", checked).apply() }
+        switchPreserveEgl.setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("preserve_egl_context", checked).apply() }
         switchDualLive.setOnCheckedChangeListener { _, checked ->
             prefs.edit().putBoolean("use_separate_home_video", checked).apply()
             updateDualHint(checked)
         }
-        switchDepthEffect.setOnCheckedChangeListener { _, checked ->
-            prefs.edit().putBoolean("depth_effect_enabled", checked).apply()
+        switchDepthEffect.setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("depth_effect_enabled", checked).apply() }
+        switchDynamicTracking.setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("dynamic_video_tracking", checked).apply() }
+        switchBatterySaverDetect.setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("video_battery_saver_detect", checked).apply() }
+        switchLiveShowClock.setOnCheckedChangeListener { _, checked ->
+            val liveCfg = ClockConfig.load(this, true).copy(enabled = checked)
+            ClockConfig.save(this, liveCfg, true)
         }
-        switchDynamicTracking.setOnCheckedChangeListener { _, checked ->
-            prefs.edit().putBoolean("dynamic_video_tracking", checked).apply()
-        }
+
         findViewById<MaterialButton>(R.id.btnRetrackVideoMotion).setOnClickListener {
             val lockVid = File(filesDir, "bg_video.mp4")
             val homeVid = File(filesDir, "home_video.mp4")
@@ -355,13 +348,26 @@ class LiveVideoActivity : AppCompatActivity() {
             }
         }
 
-        findViewById<MaterialButton>(R.id.btnApplyLiveVideo).setOnClickListener { applyLiveVideoWallpaper() }
-
-        findViewById<MaterialButton>(R.id.btnSwitchToStatic).setOnClickListener {
-            prefs.edit().putBoolean("use_video_bg", false).apply()
-            Toast.makeText(this, "Switched back to Static 3D Wallpaper", Toast.LENGTH_SHORT).show()
-            finish()
+        findViewById<MaterialButton>(R.id.btnSaveLivePackage).setOnClickListener {
+            lockProgress.visibility = View.VISIBLE
+            lifecycleScope.launch {
+                try {
+                    val savedId = DepthGenerator.saveCurrentLiveVideoPackage(this@LiveVideoActivity)
+                    if (savedId != null) {
+                        refreshLiveRecents()
+                        Toast.makeText(this@LiveVideoActivity, "Saved to Recent Live Packages!", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(this@LiveVideoActivity, "Pick a Lock or Home video first", Toast.LENGTH_SHORT).show()
+                    }
+                } catch (e: Throwable) {
+                    Toast.makeText(this@LiveVideoActivity, "Save error: ${e.message}", Toast.LENGTH_LONG).show()
+                } finally {
+                    lockProgress.visibility = View.GONE
+                }
+            }
         }
+
+        findViewById<MaterialButton>(R.id.btnApplyLiveVideo).setOnClickListener { applyLiveVideoWallpaper() }
     }
 
     override fun onResume() {
@@ -370,7 +376,8 @@ class LiveVideoActivity : AppCompatActivity() {
         styleThemeAccents()
         val prefs = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
         switchDepthEffect.isChecked = prefs.getBoolean("depth_effect_enabled", true)
-        switchLiveShowClock.isChecked = prefs.getBoolean("clock_enabled", true)
+        switchLiveShowClock.isChecked = ClockConfig.load(this, true).enabled
+        tvLiveAodSub.text = AodConfig.summary(this, true)
         refreshCardsAndPreview()
         refreshLiveRecents()
     }
@@ -381,22 +388,28 @@ class LiveVideoActivity : AppCompatActivity() {
         val thumbColors = ColorStateList(states, intArrayOf(pal.accent, Color.parseColor("#938F99")))
         val trackColors = ColorStateList(states, intArrayOf(pal.container, Color.parseColor("#35343C")))
 
-        listOf(switchPreventPause, switchPreserveEgl, switchDualLive, switchDepthEffect, switchDynamicTracking, switchBatterySaverDetect, switchLiveShowClock).forEach { sw ->
+        listOf(
+            switchPreventPause, switchPreserveEgl, switchDualLive,
+            switchDepthEffect, switchDynamicTracking, switchBatterySaverDetect, switchLiveShowClock
+        ).forEach { sw ->
             sw.thumbTintList = thumbColors
             sw.trackTintList = trackColors
         }
 
-        listOf(R.id.tvHeaderVideoSlots, R.id.tvHeaderEngineFixes, R.id.tvHeaderAiVisuals, R.id.tvHeaderLiveRecents).forEach { id ->
+        listOf(
+            R.id.tvHeaderVideoSlots, R.id.tvHeaderLiveStudio,
+            R.id.tvHeaderEngineFixes, R.id.tvHeaderAiVisuals, R.id.tvHeaderLiveRecents
+        ).forEach { id ->
             findViewById<TextView>(id).setTextColor(pal.accent)
         }
         findViewById<ImageView>(R.id.ivDepthLayerIcon).imageTintList = ColorStateList.valueOf(pal.accent)
         findViewById<ImageView>(R.id.ivMotionTrackIcon).imageTintList = ColorStateList.valueOf(pal.accent)
         findViewById<ImageView>(R.id.ivLiveClockToggleIcon).imageTintList = ColorStateList.valueOf(pal.accent)
+        findViewById<MaterialButton>(R.id.btnRetrackVideoMotion).setTextColor(pal.accent)
+        findViewById<MaterialButton>(R.id.btnSaveLivePackage).iconTint = ColorStateList.valueOf(pal.accent)
         tvVideoFpsValue.setTextColor(pal.accent)
         seekVideoFps.progressTintList = ColorStateList.valueOf(pal.accent)
         seekVideoFps.thumbTintList = ColorStateList.valueOf(pal.onContainer)
-        findViewById<MaterialButton>(R.id.btnSaveLivePackage).iconTint = ColorStateList.valueOf(pal.accent)
-        findViewById<MaterialButton>(R.id.btnRetrackVideoMotion).setTextColor(pal.accent)
         btnCropLock.setTextColor(pal.accent)
         btnCropHome.setTextColor(pal.accent)
     }
@@ -411,7 +424,6 @@ class LiveVideoActivity : AppCompatActivity() {
         releasePreviewPlayer()
     }
 
-
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     private fun formatFpsLabel(fps: Int): String = when {
@@ -423,6 +435,173 @@ class LiveVideoActivity : AppCompatActivity() {
         fps <= 60 -> "$fps FPS • Standard"
         fps <= 90 -> "$fps FPS • High"
         else -> "$fps FPS • Ultra"
+    }
+
+    private fun showLiveAodDialog() {
+        var cfg = AodConfig.load(this, true)
+        val aodPal = AppThemeConfig.getPalette(this)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(14), dp(20), dp(8))
+        }
+
+        val swEnable = SwitchMaterial(this).apply {
+            text = "Enable Live Video Always-On Display"
+            setTextColor(Color.WHITE)
+            isChecked = cfg.enabled
+            setOnCheckedChangeListener { _, checked -> cfg = cfg.copy(enabled = checked) }
+        }
+        root.addView(swEnable)
+
+        root.addView(TextView(this).apply {
+            text = "Live AOD Style"
+            textSize = 12f; setTextColor(Color.parseColor("#A0ABC0")); setPadding(0, dp(10), 0, dp(6))
+        })
+        val modeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val btnClockOnly = MaterialButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(6) }
+            text = "Clock Only"; textSize = 11f; cornerRadius = dp(12)
+        }
+        val btnFullScreen = MaterialButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f)
+            text = "Full-Screen AOD"; textSize = 11f; cornerRadius = dp(12)
+        }
+        modeRow.addView(btnClockOnly); modeRow.addView(btnFullScreen)
+        root.addView(modeRow)
+
+        root.addView(TextView(this).apply {
+            text = "Display Panel Compatibility"
+            textSize = 12f; setTextColor(Color.parseColor("#A0ABC0")); setPadding(0, dp(12), 0, dp(6))
+        })
+        val panelRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val btnOled = MaterialButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(6) }
+            text = "OLED (Pixel Shift)"; textSize = 11f; cornerRadius = dp(12)
+        }
+        val btnLcd = MaterialButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f)
+            text = "LCD (Low Dim)"; textSize = 11f; cornerRadius = dp(12)
+        }
+        panelRow.addView(btnOled); panelRow.addView(btnLcd)
+        root.addView(panelRow)
+
+        val brightRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(12), 0, dp(4))
+        }
+        val tvBrightVal = TextView(this).apply {
+            text = "${cfg.brightnessPct}%"; textSize = 12f; setTextColor(aodPal.accent)
+        }
+        brightRow.addView(TextView(this).apply {
+            text = "AOD Brightness (LCD uses ultra-low range)"
+            textSize = 11f; setTextColor(Color.parseColor("#A0ABC0"))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        brightRow.addView(tvBrightVal)
+        root.addView(brightRow)
+
+        val seekBright = SeekBar(this).apply {
+            max = 99
+            progress = (cfg.brightnessPct - 1).coerceIn(0, 99)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    val pct = p + 1
+                    tvBrightVal.text = "$pct%"
+                    cfg = cfg.copy(brightnessPct = pct)
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        }
+        root.addView(seekBright)
+
+        root.addView(TextView(this).apply {
+            text = "Auto-Off Timer"
+            textSize = 12f; setTextColor(Color.parseColor("#A0ABC0")); setPadding(0, dp(10), 0, dp(6))
+        })
+        val timeoutRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val timeoutOpts = listOf(Pair("30s", 30), Pair("60s", 60), Pair("2m", 120), Pair("Always", 0))
+        val timeoutBtns = mutableListOf<Pair<MaterialButton, Int>>()
+        timeoutOpts.forEachIndexed { i, (lbl, sec) ->
+            val b = MaterialButton(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f).apply { if (i < 3) marginEnd = dp(5) }
+                text = lbl; textSize = 11f; cornerRadius = dp(10); setPadding(0, 0, 0, 0)
+            }
+            timeoutRow.addView(b)
+            timeoutBtns.add(Pair(b, sec))
+        }
+        root.addView(timeoutRow)
+
+        AppThemeConfig.applyToViewTree(this, root)
+
+        fun syncButtons() {
+            val active = ColorStateList.valueOf(aodPal.accent)
+            val off = ColorStateList.valueOf(Color.parseColor("#23242C"))
+            val onTxt = aodPal.onAccent
+            val offTxt = Color.parseColor("#E6E1E5")
+            btnClockOnly.backgroundTintList = if (!cfg.fullScreen) active else off
+            btnClockOnly.setTextColor(if (!cfg.fullScreen) onTxt else offTxt)
+            btnFullScreen.backgroundTintList = if (cfg.fullScreen) active else off
+            btnFullScreen.setTextColor(if (cfg.fullScreen) onTxt else offTxt)
+            btnOled.backgroundTintList = if (cfg.panelMode == 0) active else off
+            btnOled.setTextColor(if (cfg.panelMode == 0) onTxt else offTxt)
+            btnLcd.backgroundTintList = if (cfg.panelMode == 1) active else off
+            btnLcd.setTextColor(if (cfg.panelMode == 1) onTxt else offTxt)
+            timeoutBtns.forEach { (b, sec) ->
+                val sel = cfg.timeoutSec == sec
+                b.backgroundTintList = if (sel) active else off
+                b.setTextColor(if (sel) onTxt else offTxt)
+            }
+        }
+
+        btnClockOnly.setOnClickListener { cfg = cfg.copy(fullScreen = false); syncButtons() }
+        btnFullScreen.setOnClickListener { cfg = cfg.copy(fullScreen = true); syncButtons() }
+        btnOled.setOnClickListener { cfg = cfg.copy(panelMode = 0); syncButtons() }
+        btnLcd.setOnClickListener {
+            cfg = cfg.copy(panelMode = 1, brightnessPct = cfg.brightnessPct.coerceAtMost(15))
+            seekBright.progress = (cfg.brightnessPct - 1).coerceIn(0, 99)
+            tvBrightVal.text = "${cfg.brightnessPct}%"
+            syncButtons()
+        }
+        timeoutBtns.forEach { (b, sec) -> b.setOnClickListener { cfg = cfg.copy(timeoutSec = sec); syncButtons() } }
+        syncButtons()
+
+        AppThemeConfig.stylePopupDialog(
+            this,
+            AlertDialog.Builder(this)
+                .setTitle("Live Always-On Display")
+                .setView(root)
+                .setPositiveButton("Save Live AOD") { _, _ ->
+                    AodConfig.save(this, cfg, true)
+                    tvLiveAodSub.text = AodConfig.summary(this, true)
+                    val isVideoActive = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).getBoolean("use_video_bg", false)
+                    if (isVideoActive) applyLiveAodServiceState(cfg)
+                    else Toast.makeText(this, "Live AOD saved (activates when Live Video is applied)", Toast.LENGTH_SHORT).show()
+                }
+                .setNeutralButton("Preview Now") { _, _ ->
+                    AodConfig.save(this, cfg, true)
+                    tvLiveAodSub.text = AodConfig.summary(this, true)
+                    startActivity(Intent(this, AodActivity::class.java).apply { putExtra("is_live", true) })
+                }
+                .setNegativeButton("Cancel", null)
+                .create()
+        ).show()
+    }
+
+    private fun applyLiveAodServiceState(cfg: AodConfig) {
+        val svcIntent = Intent(this, AodService::class.java)
+        if (cfg.enabled) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+                Toast.makeText(this, "Grant 'Display over other apps' so Live AOD opens on screen off", Toast.LENGTH_LONG).show()
+                try { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) } catch (_: Exception) {}
+            }
+            try {
+                ContextCompat.startForegroundService(this, svcIntent)
+                Toast.makeText(this, "Live AOD Enabled (${AodConfig.summary(this, true)})", Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {}
+        } else {
+            try { stopService(svcIntent) } catch (_: Exception) {}
+        }
     }
 
     private fun refreshLiveRecents() {
@@ -556,7 +735,7 @@ class LiveVideoActivity : AppCompatActivity() {
         val lockFile = File(filesDir, "bg_video.mp4")
         val homeFile = File(filesDir, "home_video.mp4")
         val isVideoActive = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).getBoolean("use_video_bg", false)
-        tvLiveModeBadge.text = if (isVideoActive) "Active • v5.6" else "Spatial3D v5.6"
+        tvLiveModeBadge.text = if (isVideoActive) "Active • v5.7" else "v5.7"
 
         lifecycleScope.launch {
             val lockInfo = withContext(Dispatchers.IO) { extractVideoThumbAndMeta(lockFile) }
@@ -695,6 +874,9 @@ class LiveVideoActivity : AppCompatActivity() {
             .putBoolean("depth_effect_enabled", switchDepthEffect.isChecked)
             .putBoolean("dynamic_video_tracking", switchDynamicTracking.isChecked)
             .apply()
+
+        // Sync Live AOD service state cleanly on Apply!
+        applyLiveAodServiceState(AodConfig.load(this, true))
 
         val needLockMask = switchDepthEffect.isChecked && lockExists && (!File(filesDir, "lock_video_depth.png").exists() || (switchDynamicTracking.isChecked && !File(filesDir, "lock_video_frames/meta.txt").exists()))
         val needHomeMask = switchDepthEffect.isChecked && homeExists && (!File(filesDir, "home_video_depth.png").exists() || (switchDynamicTracking.isChecked && !File(filesDir, "home_video_frames/meta.txt").exists()))

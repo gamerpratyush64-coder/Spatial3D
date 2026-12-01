@@ -28,7 +28,7 @@ class AodService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val cfg = AodConfig.load(this)
+        val cfg = AodConfig.loadActive(this)
         if (!cfg.enabled) {
             stopSelf()
             return START_NOT_STICKY
@@ -99,7 +99,7 @@ class AodService : Service() {
                         suppressUntilWake = false
                     }
                     Intent.ACTION_SCREEN_OFF -> {
-                        val cfg = AodConfig.load(ctx)
+                        val cfg = AodConfig.loadActive(ctx)
                         if (!cfg.enabled) return
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(ctx)) return
 

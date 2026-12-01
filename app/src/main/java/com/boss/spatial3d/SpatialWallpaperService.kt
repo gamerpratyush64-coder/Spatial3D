@@ -110,7 +110,7 @@ class SpatialWallpaperService : WallpaperService() {
 
             renderer.targetTransition = 0f
             renderer.transitionProgress = 0f
-            val hasLockOverlay = renderer.clockConfig.enabled || CustomTextStore.load(applicationContext, "lock").isNotEmpty()
+            val hasLockOverlay = renderer.clockConfig.enabled || CustomTextStore.load(applicationContext, if (renderer.useVideoBg) "live_lock" else "lock").isNotEmpty()
             renderer.targetClockAlpha = if (hasLockOverlay) 1f else 0f
             renderer.clockAlpha = renderer.targetClockAlpha
             renderer.tiltX = 0f
@@ -210,7 +210,7 @@ class SpatialWallpaperService : WallpaperService() {
                             pendingUnlockAnim = false
                             renderer.targetTransition = 0f
                             renderer.transitionProgress = 0f
-                            val hasLockOverlay = renderer.clockConfig.enabled || CustomTextStore.load(applicationContext, "lock").isNotEmpty()
+                            val hasLockOverlay = renderer.clockConfig.enabled || CustomTextStore.load(applicationContext, if (renderer.useVideoBg) "live_lock" else "lock").isNotEmpty()
                             renderer.targetClockAlpha = if (hasLockOverlay) 1f else 0f
                             renderer.clockAlpha = renderer.targetClockAlpha
                             if (isVisibleNow) glSurfaceView?.requestRender()
@@ -261,7 +261,8 @@ class SpatialWallpaperService : WallpaperService() {
             val lockedNow = isPreview || keyguardManager.isKeyguardLocked
             renderer.targetTransition = if (lockedNow) 0f else 1f
             renderer.transitionProgress = renderer.targetTransition
-            val hasLockOverlay = ClockConfig.load(applicationContext).enabled || CustomTextStore.load(applicationContext, "lock").isNotEmpty()
+            val initLive = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).getBoolean("use_video_bg", false)
+                val hasLockOverlay = ClockConfig.load(applicationContext, initLive).enabled || CustomTextStore.load(applicationContext, if (initLive) "live_lock" else "lock").isNotEmpty()
             renderer.targetClockAlpha = if (lockedNow && hasLockOverlay) 1f else 0f
             renderer.clockAlpha = renderer.targetClockAlpha
 
@@ -317,10 +318,11 @@ class SpatialWallpaperService : WallpaperService() {
 
         private fun computeOverlaySignature(): String {
             val p = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
-            val cfg = ClockConfig.load(applicationContext)
-            val lTxt = p.getString("lock_custom_texts_json", "") ?: ""
-            val hTxt = p.getString("home_custom_texts_json", "") ?: ""
-            return "${cfg.hashCode()}|$lTxt|$hTxt"
+            val isLive = p.getBoolean("use_video_bg", false)
+            val cfg = ClockConfig.load(applicationContext, isLive)
+            val lTxt = p.getString(if (isLive) "live_lock_custom_texts_json" else "lock_custom_texts_json", "") ?: ""
+            val hTxt = p.getString(if (isLive) "live_home_custom_texts_json" else "home_custom_texts_json", "") ?: ""
+            return "$isLive|${cfg.hashCode()}|$lTxt|$hTxt"
         }
 
         override fun onVisibilityChanged(visible: Boolean) {
@@ -362,7 +364,7 @@ class SpatialWallpaperService : WallpaperService() {
                 renderer.liteMaskRam = liteMask
                 snappyGyro = prefs.getBoolean("snappy_gyro", true)
                 gyroEnabled = prefs.getBoolean("gyro_enabled", true)
-                renderer.clockConfig = ClockConfig.load(applicationContext)
+                renderer.clockConfig = ClockConfig.load(applicationContext, useVideo)
                 renderer.transitionConfig = TransitionConfig.load(applicationContext)
 
                 val lowRam = AppThemeConfig.isLowRamMode(applicationContext)
@@ -385,7 +387,7 @@ class SpatialWallpaperService : WallpaperService() {
                 setRenderBoost(false)
 
                 val locked = isPreview || keyguardManager.isKeyguardLocked
-                val hasLockOverlay = renderer.clockConfig.enabled || CustomTextStore.load(applicationContext, "lock").isNotEmpty()
+                val hasLockOverlay = renderer.clockConfig.enabled || CustomTextStore.load(applicationContext, if (renderer.useVideoBg) "live_lock" else "lock").isNotEmpty()
 
                 if (locked) {
                     if (powerManager.isInteractive) {

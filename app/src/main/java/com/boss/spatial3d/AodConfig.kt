@@ -4,39 +4,50 @@ import android.content.Context
 
 data class AodConfig(
     val enabled: Boolean = false,
-    val fullScreen: Boolean = false,     // false = Clock Face Only, true = Full-Screen Wallpaper + Depth
-    val panelMode: Int = 0,              // 0 = OLED (True Black + Pixel Shift), 1 = LCD (Ultra-Low Brightness)
-    val brightnessPct: Int = 8,          // 1..100 (LCD defaults very low; OLED dims clock/bg cleanly)
-    val timeoutSec: Int = 60             // 0 = Always On, 30 / 60 / 120 seconds
+    val fullScreen: Boolean = false,
+    val panelMode: Int = 0, // 0 = OLED (Pixel Shift), 1 = LCD (Low Dim)
+    val brightnessPct: Int = 35,
+    val timeoutSec: Int = 30
 ) {
     companion object {
-        fun load(context: Context): AodConfig {
+        private fun pfx(isLive: Boolean): String = if (isLive) "live_" else ""
+
+        fun load(context: Context, isLive: Boolean = false): AodConfig {
             val p = context.getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
+            val pre = pfx(isLive)
             return AodConfig(
-                enabled = p.getBoolean("aod_enabled", false),
-                fullScreen = p.getBoolean("aod_full_screen", false),
-                panelMode = p.getInt("aod_panel_mode", 0),
-                brightnessPct = p.getInt("aod_brightness", 8).coerceIn(1, 100),
-                timeoutSec = p.getInt("aod_timeout_sec", 60)
+                enabled = p.getBoolean("${pre}aod_enabled", false),
+                fullScreen = p.getBoolean("${pre}aod_fullscreen", false),
+                panelMode = p.getInt("${pre}aod_panel_mode", 0),
+                brightnessPct = p.getInt("${pre}aod_brightness_pct", 35).coerceIn(1, 100),
+                timeoutSec = p.getInt("${pre}aod_timeout_sec", 30)
             )
         }
 
-        fun save(context: Context, c: AodConfig) {
+        fun loadActive(context: Context): AodConfig {
+            val isLive = context.getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
+                .getBoolean("use_video_bg", false)
+            return load(context, isLive)
+        }
+
+        fun save(context: Context, cfg: AodConfig, isLive: Boolean = false) {
+            val pre = pfx(isLive)
             context.getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).edit()
-                .putBoolean("aod_enabled", c.enabled)
-                .putBoolean("aod_full_screen", c.fullScreen)
-                .putInt("aod_panel_mode", c.panelMode)
-                .putInt("aod_brightness", c.brightnessPct.coerceIn(1, 100))
-                .putInt("aod_timeout_sec", c.timeoutSec)
+                .putBoolean("${pre}aod_enabled", cfg.enabled)
+                .putBoolean("${pre}aod_fullscreen", cfg.fullScreen)
+                .putInt("${pre}aod_panel_mode", cfg.panelMode)
+                .putInt("${pre}aod_brightness_pct", cfg.brightnessPct.coerceIn(1, 100))
+                .putInt("${pre}aod_timeout_sec", cfg.timeoutSec)
                 .apply()
         }
 
-        fun summary(context: Context): String {
-            val c = load(context)
+        fun summary(context: Context, isLive: Boolean = false): String {
+            val c = load(context, isLive)
             if (!c.enabled) return "AOD: OFF"
+            val style = if (c.fullScreen) "Full" else "Clock"
             val panel = if (c.panelMode == 1) "LCD" else "OLED"
-            val mode = if (c.fullScreen) "Full" else "Clock"
-            return "$panel • $mode"
+            val t = if (c.timeoutSec <= 0) "Always" else "${c.timeoutSec}s"
+            return "AOD: ON • $style • $panel • $t"
         }
     }
 }

@@ -103,6 +103,8 @@ class ClockStudioActivity : AppCompatActivity() {
     private lateinit var btnResetText3d: MaterialButton
 
     private var targetMode = "lock"
+    private var isLiveMode = false
+    private fun textStoreKey(): String = if (isLiveMode) (if (targetMode == "home") "live_home" else "live_lock") else targetMode
     private var config = ClockConfig()
     private var textItems = mutableListOf<CustomTextItem>()
     private var selectedTextId: String? = null
@@ -149,8 +151,9 @@ class ClockStudioActivity : AppCompatActivity() {
         setContentView(R.layout.activity_clock_studio)
 
         targetMode = intent.getStringExtra("target") ?: "lock"
-        config = ClockConfig.load(this)
-        textItems = CustomTextStore.load(this, targetMode)
+        isLiveMode = intent.getBooleanExtra("is_live", false)
+        config = ClockConfig.load(this, isLiveMode)
+        textItems = CustomTextStore.load(this, textStoreKey())
         selectedTextId = textItems.firstOrNull()?.id
         activeTab = if (targetMode == "home") "text" else "clock"
 
@@ -227,7 +230,12 @@ class ClockStudioActivity : AppCompatActivity() {
         tvTextRotZVal = findViewById(R.id.tvTextRotZVal)
         btnResetText3d = findViewById(R.id.btnResetText3d)
 
-        tvStudioTitle.text = if (targetMode == "home") "Homescreen Text" else "Clock & Text"
+        tvStudioTitle.text = when {
+            isLiveMode && targetMode == "home" -> "Live Home Text"
+            isLiveMode -> "Live Clock & Text"
+            targetMode == "home" -> "Homescreen Text"
+            else -> "Clock & Text"
+        }
         studioTabRow.visibility = if (targetMode == "home") View.GONE else View.VISIBLE
         clockPreviewView.targetMode = targetMode
 
@@ -247,8 +255,8 @@ class ClockStudioActivity : AppCompatActivity() {
             Toast.makeText(this, "Reset to default", Toast.LENGTH_SHORT).show()
         }
         findViewById<MaterialButton>(R.id.btnStudioApply).setOnClickListener {
-            if (targetMode == "lock") ClockConfig.save(this, config)
-            CustomTextStore.save(this, targetMode, textItems)
+            if (targetMode == "lock") ClockConfig.save(this, config, isLiveMode)
+            CustomTextStore.save(this, textStoreKey(), textItems)
             Toast.makeText(this, if (targetMode == "home") "Homescreen Text saved!" else "Clock & Text saved!", Toast.LENGTH_SHORT).show()
             finish()
         }
@@ -495,7 +503,7 @@ class ClockStudioActivity : AppCompatActivity() {
         updatePreview()
 
         lifecycleScope.launch {
-            val useVideo = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).getBoolean("use_video_bg", false)
+            val useVideo = isLiveMode
             val lockVid = java.io.File(filesDir, "bg_video.mp4")
             val homeVid = java.io.File(filesDir, "home_video.mp4")
             val videoFile = if (targetMode == "home" && homeVid.exists()) homeVid else if (lockVid.exists()) lockVid else homeVid

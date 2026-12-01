@@ -65,8 +65,13 @@ class AodActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        aodConfig = AodConfig.load(this)
-        clockConfig = ClockConfig.load(this)
+        val isLiveAod = if (intent.hasExtra("is_live")) {
+            intent.getBooleanExtra("is_live", false)
+        } else {
+            getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).getBoolean("use_video_bg", false)
+        }
+        aodConfig = AodConfig.load(this, isLiveAod)
+        clockConfig = ClockConfig.load(this, isLiveAod)
 
         configureAodWindow()
 
