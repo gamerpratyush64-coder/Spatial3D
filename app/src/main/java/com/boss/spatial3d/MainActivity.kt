@@ -306,11 +306,15 @@ class MainActivity : AppCompatActivity() {
 
         val infoText = TextView(this).apply {
             text = """
-                Spatial3D • Version 5.5.1
+                Spatial3D • Version 5.5.2
                 Developer: dev.pr@tyush.404
                 Engine: OpenGL ES 2.0 + ONNX Neural AI (RMBG-1.4 & MI-GAN)
 
-                ━━ v5.5.1 (Current) ━━
+                ━━ v5.5.2 (Current) ━━
+                • Fixed overnight battery drain in Live Video mode: releases hardware MediaPlayer/MediaCodec immediately on screen-off (and after 15s behind foreground apps) so Android enters true deep sleep overnight
+                • Fixed GL thread waking in RENDERMODE_CONTINUOUSLY during screen-off transitions (now strictly forces RENDERMODE_WHEN_DIRTY and pauses GL immediately when screen turns off)
+
+                ━━ v5.5.1 ━━
                 • Fixed Live Video staying paused after watching long movies/videos (10–20+ min): automatically rebuilds a fresh hardware MediaPlayer when returning after ≥20s in the background, added a 2.5s prepareAsync() anti-deadlock timeout, and added OnCompletionListener loop recovery
                 • Changed Battery Saver Detection default to OFF (opt-in) so low-battery Power Save Mode never silently freezes live video unless you turn it ON
 

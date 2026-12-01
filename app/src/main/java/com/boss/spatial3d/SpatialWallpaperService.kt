@@ -59,9 +59,16 @@ class SpatialWallpaperService : WallpaperService() {
         private var lastOverlaySignature = ""
 
         private val deferredPauseRunnable = Runnable {
-            if (!isVisibleNow && !isGlPaused) {
+            if ((!isVisibleNow || !powerManager.isInteractive) && !isGlPaused) {
                 isGlPaused = true
+                glSurfaceView?.renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
                 glSurfaceView?.onPause()
+            }
+        }
+
+        private val delayedReleaseVideoRunnable = Runnable {
+            if (!isVisibleNow || !powerManager.isInteractive) {
+                renderer.releaseVideo()
             }
         }
 
@@ -80,6 +87,10 @@ class SpatialWallpaperService : WallpaperService() {
         private fun setRenderBoost(boost: Boolean) {
             isTransitionBoosting = boost
             val sv = glSurfaceView ?: return
+            if (!isVisibleNow || !powerManager.isInteractive) {
+                sv.renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
+                return
+            }
             if (boost || !isOnDemandMode || (renderer.useVideoBg && !renderer.isBatterySaverPaused)) {
                 sv.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
             } else {
@@ -91,8 +102,11 @@ class SpatialWallpaperService : WallpaperService() {
         // so pressing Power to wake NEVER flashes the stale Homescreen frame!
         private fun preRenderLockscreenFrameAndPause() {
             mainHandler.removeCallbacks(deferredPauseRunnable)
+            mainHandler.removeCallbacks(delayedReleaseVideoRunnable)
+            mainHandler.removeCallbacks(secondTickRunnable)
             pendingUnlockAnim = false
-            setRenderBoost(false)
+            isTransitionBoosting = false
+            glSurfaceView?.renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
 
             renderer.targetTransition = 0f
             renderer.transitionProgress = 0f
@@ -101,6 +115,17 @@ class SpatialWallpaperService : WallpaperService() {
             renderer.clockAlpha = renderer.targetClockAlpha
             renderer.tiltX = 0f
             renderer.tiltY = 0f
+
+            // In Live Video mode, NEVER wake GL or keep hardware MediaCodec alive while the screen is off!
+            if (renderer.useVideoBg) {
+                renderer.isSurfaceVisible = false
+                renderer.releaseVideo()
+                if (!isGlPaused) {
+                    isGlPaused = true
+                    glSurfaceView?.onPause()
+                }
+                return
+            }
 
             if (isGlPaused) {
                 isGlPaused = false
@@ -172,6 +197,9 @@ class SpatialWallpaperService : WallpaperService() {
                     Intent.ACTION_SCREEN_OFF -> {
                         wasAwakeOnLockscreen = false
                         screenOnTimestampMs = 0L
+                        sensorManager.unregisterListener(this@SpatialEngine)
+                        renderer.isSurfaceVisible = false
+                        if (renderer.useVideoBg) renderer.releaseVideo()
                         preRenderLockscreenFrameAndPause()
                     }
                     Intent.ACTION_SCREEN_ON -> {
@@ -300,6 +328,7 @@ class SpatialWallpaperService : WallpaperService() {
             isVisibleNow = visible
             if (visible) {
                 mainHandler.removeCallbacks(deferredPauseRunnable)
+                mainHandler.removeCallbacks(delayedReleaseVideoRunnable)
 
                 val prefs = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
                 renderer.intensity = prefs.getFloat("intensity", 0.035f)
@@ -416,14 +445,20 @@ class SpatialWallpaperService : WallpaperService() {
                 sensorManager.unregisterListener(this)
                 hiddenSinceMs = SystemClock.uptimeMillis()
                 renderer.isSurfaceVisible = false
-                renderer.pauseVideo()
+                glSurfaceView?.renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
 
                 if (!powerManager.isInteractive || keyguardManager.isKeyguardLocked) {
-                    // Screen is turning off -> swap Lockscreen frame into front buffer before pausing GL!
+                    // Screen is turning off -> release hardware MediaCodec completely & pause GL for 0mW overnight sleep!
+                    if (renderer.useVideoBg) renderer.releaseVideo()
                     preRenderLockscreenFrameAndPause()
                 } else {
-                    // Switched to a foreground app -> pause GL immediately
+                    // Switched to a foreground app -> pause video & GL immediately, then release hardware decoder after 15s
+                    renderer.pauseVideo()
                     mainHandler.removeCallbacks(deferredPauseRunnable)
+                    mainHandler.removeCallbacks(delayedReleaseVideoRunnable)
+                    if (renderer.useVideoBg) {
+                        mainHandler.postDelayed(delayedReleaseVideoRunnable, 15_000L)
+                    }
                     if (!isGlPaused) {
                         isGlPaused = true
                         glSurfaceView?.onPause()
@@ -486,6 +521,7 @@ class SpatialWallpaperService : WallpaperService() {
             super.onDestroy()
             mainHandler.removeCallbacks(secondTickRunnable)
             mainHandler.removeCallbacks(deferredPauseRunnable)
+            mainHandler.removeCallbacks(delayedReleaseVideoRunnable)
             try { applicationContext.unregisterReceiver(lockReceiver) } catch (_: Exception) {}
             sensorManager.unregisterListener(this)
             renderer.releaseVideo()
