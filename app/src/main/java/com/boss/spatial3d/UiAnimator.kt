@@ -10,6 +10,7 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Region
 import android.graphics.Shader
@@ -22,9 +23,14 @@ import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.PI
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 
 object UiAnimator {
 
@@ -52,7 +58,7 @@ object UiAnimator {
     }
 
     /**
-     * Faithful staggered Material You entrance animation for all top-level cards.
+     * Faithful staggered Material You entrance animation for top-level cards.
      */
     fun animateScreenEntrance(activity: Activity) {
         val root = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
@@ -71,22 +77,22 @@ object UiAnimator {
         collect(root)
 
         val interp = DecelerateInterpolator(2.1f)
-        val slidePx = 22f * activity.resources.displayMetrics.density
+        val slidePx = 20f * activity.resources.displayMetrics.density
         cards.take(10).forEachIndexed { idx, card ->
             card.alpha = 0f
             card.translationY = slidePx
             card.animate()
                 .alpha(1f)
                 .translationY(0f)
-                .setStartDelay((idx * 38L).coerceAtMost(260L))
-                .setDuration(320L)
+                .setStartDelay((idx * 34L).coerceAtMost(240L))
+                .setDuration(300L)
                 .setInterpolator(interp)
                 .start()
         }
     }
 
     /**
-     * Attaches subtle tactile spring press feedback to clickable MaterialButtons and MaterialCardViews.
+     * Subtle tactile spring press feedback for MaterialButtons and MaterialCardViews.
      */
     fun attachSpringPress(root: View) {
         val pressInterp = DecelerateInterpolator(1.6f)
@@ -99,9 +105,9 @@ object UiAnimator {
                         MotionEvent.ACTION_DOWN -> {
                             view.animate().cancel()
                             view.animate()
-                                .scaleX(0.965f)
-                                .scaleY(0.965f)
-                                .setDuration(95L)
+                                .scaleX(0.968f)
+                                .scaleY(0.968f)
+                                .setDuration(90L)
                                 .setInterpolator(pressInterp)
                                 .start()
                         }
@@ -110,7 +116,7 @@ object UiAnimator {
                             view.animate()
                                 .scaleX(1f)
                                 .scaleY(1f)
-                                .setDuration(190L)
+                                .setDuration(185L)
                                 .setInterpolator(releaseInterp)
                                 .start()
                         }
@@ -127,10 +133,12 @@ object UiAnimator {
 }
 
 /**
- * Spatial3D V6 Launch Animation:
- * 1) Three layered 3D tiles slide & stack together to form the Spatial3D icon
- * 2) The assembled icon drops downward onto the screen with subtle squash impact
- * 3) A circular Material You ripple expands outward from impact, opening the interface cleanly
+ * Spatial3D V6 Signature Launch Animation — "3D Depth-Parallax Aperture":
+ * 1) Showcases Spatial3D's 3-layer depth engine inside a sleek floating glass phone-card:
+ *    Background aurora horizon + live clock digits + elevated foreground mountain crest
+ *    that smoothly tilts with simulated gyroscope parallax and occludes the clock!
+ * 2) Depth layers lock cleanly into a glowing emblem with a radial accent aura.
+ * 3) Smooth 3D zoom-through circular aperture opens seamlessly into the Personalize interface.
  */
 class SpatialLaunchOverlayView(
     context: Context,
@@ -139,39 +147,63 @@ class SpatialLaunchOverlayView(
 
     private val pal = AppThemeConfig.getPalette(context)
     private val density = resources.displayMetrics.density
+    private val timeText = try {
+        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+    } catch (_: Throwable) { "12:00" }
 
-    private var progress = 0f // 0.0 -> 1.0 over 1320ms
+    private var progress = 0f
     private var animator: ValueAnimator? = null
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#0B0C10")
         style = Paint.Style.FILL
     }
-    private val tilePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val auraPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 2f * density
+        strokeWidth = 1.8f * density
     }
-    private val rippleRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val clockPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textAlign = Paint.Align.CENTER
+        textSize = 38f * density
+        letterSpacing = -0.04f
+        isFakeBoldText = true
+    }
+    private val fgMountainPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val fgRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 3.5f * density
-        color = pal.accent
+        strokeWidth = 1.6f * density
     }
     private val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textAlign = Paint.Align.CENTER
-        textSize = 15f * density
+        textSize = 14f * density
+        letterSpacing = 0.22f
+        isFakeBoldText = true
+    }
+    private val subBrandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = pal.accent
+        textAlign = Paint.Align.CENTER
+        textSize = 10.5f * density
         letterSpacing = 0.14f
         isFakeBoldText = true
     }
+    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = pal.accent
+    }
 
-    private val clipPath = Path()
-    private val tileRect = RectF()
+    private val holePath = Path()
+    private val cardClipPath = Path()
+    private val crestPath = Path()
+    private val cardRect = RectF()
 
     fun startAnimation() {
         animator?.cancel()
         animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 1320L
+            duration = 1380L
             addUpdateListener {
                 progress = it.animatedValue as Float
                 invalidate()
@@ -190,18 +222,13 @@ class SpatialLaunchOverlayView(
         animator?.cancel()
     }
 
-    private fun easeOutBack(t: Float): Float {
-        val c1 = 1.70158f
-        val c3 = c1 + 1f
-        val x = (t - 1f)
-        return 1f + c3 * x * x * x + c1 * x * x
-    }
-
-    private fun easeInQuad(t: Float): Float = t * t
-
     private fun easeOutCubic(t: Float): Float {
         val inv = 1f - t
         return 1f - inv * inv * inv
+    }
+
+    private fun easeInOutCubic(t: Float): Float {
+        return if (t < 0.5f) 4f * t * t * t else 1f - (-2f * t + 2f).let { it * it * it } / 2f
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -210,146 +237,149 @@ class SpatialLaunchOverlayView(
         if (w <= 0f || h <= 0f) return
 
         val cx = w * 0.5f
-        val startCy = h * 0.44f
-        val dropCy = h * 0.54f
+        val cy = h * 0.47f
 
-        // Phase boundaries:
-        // [0.00 - 0.42]: 3 tiles slide & stack into Spatial3D icon
-        // [0.42 - 0.66]: Assembled icon drops down to impact point
-        // [0.66 - 1.00]: Circular ripple opens the interface underneath
-        val stackT = (progress / 0.42f).coerceIn(0f, 1f)
-        val dropT = ((progress - 0.42f) / 0.24f).coerceIn(0f, 1f)
-        val rippleT = ((progress - 0.66f) / 0.34f).coerceIn(0f, 1f)
+        // [0.00 - 0.68]: 3D Depth-Parallax card entrance + live gyro tilt sweep
+        // [0.68 - 1.00]: 3D zoom-through circular aperture opening into the live UI
+        val introT = (progress / 0.22f).coerceIn(0f, 1f)
+        val sweepT = ((progress - 0.10f) / 0.58f).coerceIn(0f, 1f)
+        val revealT = ((progress - 0.68f) / 0.32f).coerceIn(0f, 1f)
 
-        val maxRadius = hypot(cx, max(dropCy, h - dropCy)) * 1.08f
-        val holeRadius = if (rippleT > 0f) easeOutCubic(rippleT) * maxRadius else 0f
+        val maxRadius = hypot(cx, max(cy, h - cy)) * 1.08f
+        val holeRadius = if (revealT > 0f) easeInOutCubic(revealT) * maxRadius else 0f
 
-        // Draw dark backdrop with expanding circular cutout during Phase 3
+        // 1) Draw dark obsidian backdrop with smooth expanding circular aperture during Phase 3
         canvas.save()
         if (holeRadius > 1f) {
-            clipPath.reset()
-            clipPath.addCircle(cx, dropCy, holeRadius, Path.Direction.CW)
+            holePath.reset()
+            holePath.addCircle(cx, cy, holeRadius, Path.Direction.CW)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                canvas.clipOutPath(clipPath)
+                canvas.clipOutPath(holePath)
             } else {
                 @Suppress("DEPRECATION")
-                canvas.clipPath(clipPath, Region.Op.DIFFERENCE)
+                canvas.clipPath(holePath, Region.Op.DIFFERENCE)
             }
         }
         canvas.drawRect(0f, 0f, w, h, bgPaint)
 
-        // Draw brand tag softly during stacking/drop
-        val brandAlpha = ((1f - rippleT * 2.2f) * min(1f, stackT * 2f) * 210f).toInt().coerceIn(0, 210)
-        if (brandAlpha > 4) {
-            brandPaint.alpha = brandAlpha
-            canvas.drawText("SPATIAL3D V6", cx, dropCy + 84f * density, brandPaint)
+        // Subtle ambient Material You radial glow behind the 3D card
+        val glowAlpha = ((1f - revealT * 1.4f) * easeOutCubic(introT) * 75f).toInt().coerceIn(0, 75)
+        if (glowAlpha > 2) {
+            auraPaint.shader = RadialGradient(
+                cx, cy, 175f * density,
+                Color.argb(glowAlpha, Color.red(pal.accent), Color.green(pal.accent), Color.blue(pal.accent)),
+                Color.TRANSPARENT,
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawCircle(cx, cy, 175f * density, auraPaint)
         }
         canvas.restore()
 
-        // Draw the 3 stacked tiles forming the icon (fade out cleanly as ripple expands)
-        val iconAlpha = ((1f - rippleT * 2.5f) * 255f).toInt().coerceIn(0, 255)
-        if (iconAlpha > 4) {
-            val iconSize = 84f * density
-            val corner = 22f * density
-            val curCy = startCy + easeInQuad(dropT) * (dropCy - startCy)
+        // 2) Draw the Floating 3-Layer Spatial3D Depth Card
+        val cardAlpha = ((1f - revealT * 2.1f) * easeOutCubic(introT) * 255f).toInt().coerceIn(0, 255)
+        if (cardAlpha > 4) {
+            val cardW = 122f * density
+            val cardH = 178f * density
+            val corner = 28f * density
 
-            // Subtle impact squash right as drop finishes
-            val squash = if (dropT > 0.85f && rippleT < 0.25f) {
-                val s = 1f - (rippleT / 0.25f)
-                0.08f * s
-            } else 0f
-
-            val stackEase = easeOutBack(stackT)
-            val spread = (1f - stackEase) * 56f * density
+            // Smooth simulated gyroscope tilt wave (left -> right -> center lock)
+            val gyroWave = sin(sweepT * PI.toFloat() * 2f) * (1f - sweepT * 0.45f)
+            val cardScale = (0.86f + 0.14f * easeOutCubic(introT)) + (easeInOutCubic(revealT) * 0.36f)
+            val cardTiltDeg = gyroWave * 3.8f
 
             canvas.save()
-            canvas.translate(cx, curCy)
-            canvas.scale(1f + squash, 1f - squash)
+            canvas.translate(cx, cy)
+            canvas.scale(cardScale, cardScale)
+            canvas.rotate(cardTiltDeg)
 
-            // Tile 1 (Back layer — deep container accent, slides from top-left)
-            drawTile(
-                canvas,
-                offsetX = -spread * 0.85f,
-                offsetY = -spread * 0.95f - 8f * density * (1f - dropT * 0.4f),
-                size = iconSize * 0.92f,
-                corner = corner,
-                colorTop = pal.container,
-                colorBot = Color.parseColor("#1A1B24"),
-                strokeCol = Color.argb((iconAlpha * 0.55f).toInt(), Color.red(pal.accent), Color.green(pal.accent), Color.blue(pal.accent)),
-                alpha = iconAlpha
+            cardRect.set(-cardW * 0.5f, -cardH * 0.5f, cardW * 0.5f, cardH * 0.5f)
+            cardClipPath.reset()
+            cardClipPath.addRoundRect(cardRect, corner, corner, Path.Direction.CW)
+
+            // Back layer: deep sky + accent horizon glow (shifts OPPOSITE to foreground!)
+            canvas.save()
+            canvas.clipPath(cardClipPath)
+
+            val bgShiftX = gyroWave * 10f * density
+            cardPaint.shader = LinearGradient(
+                cardRect.left + bgShiftX, cardRect.top,
+                cardRect.right + bgShiftX, cardRect.bottom,
+                intArrayOf(
+                    Color.parseColor("#141522"),
+                    pal.container,
+                    Color.parseColor("#1D1E2E")
+                ),
+                floatArrayOf(0f, 0.52f, 1f),
+                Shader.TileMode.CLAMP
             )
+            cardPaint.alpha = cardAlpha
+            canvas.drawRect(cardRect, cardPaint)
 
-            // Tile 2 (Middle layer — clock/glass tile, slides from right)
-            drawTile(
-                canvas,
-                offsetX = spread * 0.90f,
-                offsetY = -spread * 0.20f,
-                size = iconSize * 0.96f,
-                corner = corner,
-                colorTop = Color.parseColor("#2A2C38"),
-                colorBot = Color.parseColor("#181920"),
-                strokeCol = Color.argb((iconAlpha * 0.8f).toInt(), 255, 255, 255),
-                alpha = iconAlpha
-            )
-
-            // Tile 3 (Front layer — bright Material You accent tile, drops from above)
-            drawTile(
-                canvas,
-                offsetX = 0f,
-                offsetY = spread * 0.95f + 6f * density * (1f - dropT * 0.4f),
-                size = iconSize,
-                corner = corner,
-                colorTop = pal.accent,
-                colorBot = pal.container,
-                strokeCol = Color.argb(iconAlpha, 255, 255, 255),
-                alpha = iconAlpha
-            )
-
-            // Crisp "3D" glyph on front tile
-            val glyphPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = pal.onAccent
-                alpha = iconAlpha
-                textAlign = Paint.Align.CENTER
-                textSize = 26f * density
-                isFakeBoldText = true
+            // Luminous sun/orb on back plane
+            val orbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(
+                    bgShiftX, -cardH * 0.12f, 44f * density,
+                    Color.argb((cardAlpha * 0.72f).toInt(), Color.red(pal.accent), Color.green(pal.accent), Color.blue(pal.accent)),
+                    Color.TRANSPARENT,
+                    Shader.TileMode.CLAMP
+                )
             }
-            val fm = glyphPaint.fontMetrics
-            val glyphBaseY = spread * 0.95f + 6f * density * (1f - dropT * 0.4f) - (fm.ascent + fm.descent) * 0.5f
-            canvas.drawText("3D", 0f, glyphBaseY, glyphPaint)
+            canvas.drawCircle(bgShiftX, -cardH * 0.12f, 44f * density, orbPaint)
+
+            // Middle layer: Live Clock numerals (minimal shift -> sits cleanly between back & front!)
+            val clockShiftX = -gyroWave * 3f * density
+            clockPaint.alpha = cardAlpha
+            canvas.drawText(timeText, clockShiftX, -cardH * 0.03f, clockPaint)
+
+            // Front layer: Elevated 3D Mountain / Prism Crest (shifts STRONGLY opposite to background, occluding clock!)
+            val fgShiftX = -gyroWave * 16f * density
+            crestPath.reset()
+            crestPath.moveTo(cardRect.left - 24f * density + fgShiftX, cardRect.bottom + 10f * density)
+            crestPath.lineTo(cardRect.left + cardW * 0.18f + fgShiftX, cardRect.bottom - cardH * 0.44f)
+            crestPath.lineTo(cardRect.left + cardW * 0.44f + fgShiftX, cardRect.bottom - cardH * 0.30f)
+            crestPath.lineTo(cardRect.left + cardW * 0.74f + fgShiftX, cardRect.bottom - cardH * 0.56f)
+            crestPath.lineTo(cardRect.right + 24f * density + fgShiftX, cardRect.bottom + 10f * density)
+            crestPath.close()
+
+            fgMountainPaint.shader = LinearGradient(
+                0f, cardRect.bottom - cardH * 0.56f,
+                0f, cardRect.bottom,
+                Color.parseColor("#252736"),
+                Color.parseColor("#0D0E14"),
+                Shader.TileMode.CLAMP
+            )
+            fgMountainPaint.alpha = cardAlpha
+            canvas.drawPath(crestPath, fgMountainPaint)
+
+            fgRimPaint.color = Color.argb(
+                (cardAlpha * 0.78f).toInt(),
+                Color.red(pal.accent), Color.green(pal.accent), Color.blue(pal.accent)
+            )
+            canvas.drawPath(crestPath, fgRimPaint)
 
             canvas.restore()
+
+            // Crisp glass card border
+            strokePaint.color = Color.argb(
+                (cardAlpha * 0.65f).toInt(),
+                Color.red(pal.accent), Color.green(pal.accent), Color.blue(pal.accent)
+            )
+            canvas.drawRoundRect(cardRect, corner, corner, strokePaint)
+            canvas.restore()
+
+            // Clean brand wordmark below the floating 3D card
+            brandPaint.alpha = cardAlpha
+            subBrandPaint.alpha = (cardAlpha * 0.85f).toInt()
+            canvas.drawText("SPATIAL3D", cx, cy + cardH * 0.5f + 36f * density, brandPaint)
+            canvas.drawText("DEPTH ENGINE V6", cx, cy + cardH * 0.5f + 54f * density, subBrandPaint)
         }
 
-        // Draw glowing circular ripple ring at the expanding reveal edge
-        if (rippleT > 0f && rippleT < 0.98f) {
-            val ringAlpha = ((1f - rippleT) * 230f).toInt().coerceIn(0, 230)
-            rippleRingPaint.alpha = ringAlpha
-            rippleRingPaint.strokeWidth = (4.5f - rippleT * 3f).coerceAtLeast(1f) * density
-            canvas.drawCircle(cx, dropCy, holeRadius, rippleRingPaint)
+        // 3) Soft glowing accent ring tracing the expanding aperture edge
+        if (revealT > 0.01f && revealT < 0.98f) {
+            val ringAlpha = ((1f - revealT) * 210f).toInt().coerceIn(0, 210)
+            ringPaint.alpha = ringAlpha
+            ringPaint.strokeWidth = (3.8f - revealT * 2.6f).coerceAtLeast(1f) * density
+            canvas.drawCircle(cx, cy, holeRadius, ringPaint)
         }
-    }
-
-    private fun drawTile(
-        canvas: Canvas,
-        offsetX: Float,
-        offsetY: Float,
-        size: Float,
-        corner: Float,
-        colorTop: Int,
-        colorBot: Int,
-        strokeCol: Int,
-        alpha: Int
-    ) {
-        val half = size * 0.5f
-        tileRect.set(offsetX - half, offsetY - half, offsetX + half, offsetY + half)
-        tilePaint.shader = LinearGradient(
-            tileRect.left, tileRect.top,
-            tileRect.right, tileRect.bottom,
-            colorTop, colorBot, Shader.TileMode.CLAMP
-        )
-        tilePaint.alpha = alpha
-        canvas.drawRoundRect(tileRect, corner, corner, tilePaint)
-        strokePaint.color = strokeCol
-        canvas.drawRoundRect(tileRect, corner, corner, strokePaint)
     }
 }

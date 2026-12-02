@@ -321,7 +321,8 @@ class MainActivity : AppCompatActivity() {
                 • Fixed Magic Mask Save crash (atomic buffered writes, zero-OOM dimension peek, safe inpaint fallback) & Live Video selection crash (safe preview MediaPlayer release + atomic video copy) with ZERO resolution drop
                 • Fixed Live Video 3D Depth Effect (true foreground/background 3D parallax + drop shadow + 0.25s moving object tracking), listed as Experimental and OFF by default
                 • Added 3 mutually exclusive AI Models (only 1 active at a time) across Static & Live Magic Mask + Settings: Native AI v1 (Classic), Native AI v2 (Experimental — faster & sharper bilateral refinement), and AI Plus (RMBG-1.4 ONNX)
-                • Added V6 Launch Animation (3 layered tiles stack into the icon, drop onto the screen, and expand a circular ripple to open the UI) + faithful staggered card entrances & tactile spring press animations across the whole UI
+                • Added V6 "3D Depth-Parallax Aperture" Launch Animation (floating 3-layer gyro depth preview with live time -> smooth zoom-through aperture reveal) + faithful staggered card entrances & spring press feedback
+                • Fixed Live Video stuttering & mid-playback black flash (cut GPU mask lookups from 20 to 3/pixel, eliminated 60×/sec MediaPlayer IPC stalls, fixed Native AI v2 HARDWARE-bitmap depth cutouts with hysteresis)
 
                 ━━ v5.7 ━━
                 • Equal Top-Level Static 3D & Live Video UI: elevated Live Video out from below Static into a 50/50 top segmented mode switcher ([ Static 3D | Live Video ]) with identical Personalize header, Studio & Customization cards, and sticky Apply pill

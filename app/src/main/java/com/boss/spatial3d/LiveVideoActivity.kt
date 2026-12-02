@@ -429,8 +429,9 @@ class LiveVideoActivity : AppCompatActivity() {
                 startActivity(Intent(this, SettingsActivity::class.java))
             },
             onChanged = { model ->
-                findViewById<MaterialButton>(R.id.btnLiveAiModelPicker).text =
-                    "AI Model: ${AppThemeConfig.getAiModelLabel(model)}"
+                val lbl = AppThemeConfig.getAiModelLabel(model)
+                findViewById<MaterialButton>(R.id.btnLiveAiModelPicker).text = "AI Model: $lbl"
+                Toast.makeText(this, "Switched to $lbl — tap Re-Track to rebuild video depth", Toast.LENGTH_SHORT).show()
             }
         )
         root.addView(selector)

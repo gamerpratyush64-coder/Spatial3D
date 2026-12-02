@@ -91,6 +91,8 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
     @Volatile private var lastVideoFrameArrivalMs = 0L
     private var videoResumedAtMs = 0L
     private var lastWatchdogRecoverMs = 0L
+    private var syncedVideoPosMs = 0L
+    private var syncedVideoUptimeMs = 0L
 
     private val videoMaskTextures = IntArray(4) // 0=lockA, 1=lockB, 2=homeA, 3=homeB
     private var hasLockVideoMask = false
@@ -380,10 +382,11 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             return smoothstep(0.12, 0.88, avg);
         }
 
-        float sampleBlendedMask(vec2 uv) {
-            float m0 = sampleMaskTexAA(uVideoMask, uv);
+        float sampleBlendedMaskFast(vec2 uv) {
+            // Fast hardware GL_LINEAR lookup (2 taps instead of 10 -> eliminates GPU stutter at 60/120Hz!)
+            float m0 = texture2D(uVideoMask, uv).r;
             if (uMaskBlend > 0.005) {
-                float m1 = sampleMaskTexAA(uVideoMaskNext, uv);
+                float m1 = texture2D(uVideoMaskNext, uv).r;
                 return smoothstep(0.36, 0.64, mix(m0, m1, uMaskBlend));
             }
             return smoothstep(0.30, 0.70, m0);
@@ -407,15 +410,15 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             float bAlpha = behindTex.a * uClockAlpha;
             vec3 withBehind = bgColor * (1.0 - bAlpha) + behindTex.rgb * uClockAlpha;
 
-            // 2) Experimental Live Video 3D Spatial Depth: true foreground parallax + drop shadow + dynamic occlusion!
+            // 2) Experimental Live Video 3D Spatial Depth: ultra-fast 3-tap foreground parallax + soft shadow + occlusion!
             vec3 afterDepth = withBehind;
             if (uDepthEnabled > 0.5 && uHasVideoMask > 0.5) {
-                vec2 fgUV = clamp(baseUV - uOffset * vec2(uIntensity * 0.54, uIntensity * 0.32), 0.001, 0.999);
-                vec2 shadowUV = clamp(fgUV + uOffset * vec2(uIntensity * 0.14, uIntensity * 0.09), 0.001, 0.999);
-                float fgAlpha = sampleBlendedMask(fgUV);
-                float shadowMask = sampleBlendedMask(shadowUV);
+                vec2 fgUV = clamp(baseUV - uOffset * vec2(uIntensity * 0.48, uIntensity * 0.28), 0.001, 0.999);
+                vec2 shadowUV = clamp(fgUV + uOffset * vec2(uIntensity * 0.13, uIntensity * 0.08), 0.001, 0.999);
+                float fgAlpha = sampleBlendedMaskFast(fgUV);
+                float shadowMask = texture2D(uVideoMask, shadowUV).r;
                 vec3 fgColor = texture2D(uVideoBg, fgUV).rgb;
-                vec3 shadedMid = mix(withBehind, withBehind * 0.88, shadowMask * (1.0 - fgAlpha) * 0.30);
+                vec3 shadedMid = mix(withBehind, withBehind * 0.90, shadowMask * (1.0 - fgAlpha) * 0.26);
                 afterDepth = mix(shadedMid, fgColor, fgAlpha);
             }
 
@@ -574,6 +577,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         isVideoPreparing = true
         videoPrepareStartedAtMs = SystemClock.uptimeMillis()
         videoResumedAtMs = videoPrepareStartedAtMs
+        syncedVideoUptimeMs = 0L
 
         try {
             activeMediaPlayer = MediaPlayer().apply {
@@ -686,9 +690,9 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
                         }
                     } else if (
                         preventVideoPause &&
-                        (nowMs - videoResumedAtMs) > 1350L &&
-                        (nowMs - lastVideoFrameArrivalMs) > 1350L &&
-                        (nowMs - lastWatchdogRecoverMs) > 2500L
+                        (nowMs - videoResumedAtMs) > 3500L &&
+                        (nowMs - lastVideoFrameArrivalMs) > 3500L &&
+                        (nowMs - lastWatchdogRecoverMs) > 5000L
                     ) {
                         // Frame-Heartbeat Watchdog: MediaCodec stalled after app exit/unlock -> rebuild cleanly!
                         lastWatchdogRecoverMs = nowMs
@@ -747,7 +751,11 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             var maskBlend = 0f
 
             if (liveDepthEffectEnabled && dynamicVideoTracking && seq != null && seq.buffers.isNotEmpty()) {
-                val posMs = try { (activeMediaPlayer?.currentPosition ?: 0).toLong() + 75L } catch (_: Throwable) { 0L }
+                if (syncedVideoUptimeMs == 0L || (nowMs - syncedVideoUptimeMs) >= 400L) {
+                    syncedVideoPosMs = try { (activeMediaPlayer?.currentPosition ?: 0).toLong() } catch (_: Throwable) { 0L }
+                    syncedVideoUptimeMs = nowMs
+                }
+                val posMs = syncedVideoPosMs + (nowMs - syncedVideoUptimeMs) + 60L
                 val (idx0, idx1, blend) = findSequenceFramePair(seq, posMs)
                 if (seq.uploadedIdxA != idx0) {
                     uploadLuminanceSubImage(texA, seq.width, seq.height, seq.buffers[idx0])
@@ -781,7 +789,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             if (isSurfaceVisible && !isBatterySaverPaused && fpsCap < maxHz - 2) {
                 val targetMs = 1000L / fpsCap
                 val elapsed = SystemClock.uptimeMillis() - nowMs
-                val sleepMs = (targetMs - elapsed).coerceIn(0L, 66L)
+                val sleepMs = (targetMs - elapsed).coerceIn(0L, 32L)
                 if (sleepMs > 1L) SystemClock.sleep(sleepMs)
             }
             return

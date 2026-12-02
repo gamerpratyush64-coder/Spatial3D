@@ -495,7 +495,21 @@ object DepthGenerator {
         val mlScale = min(1f, 640f / max(w, h))
         val mw = max(1, (w * mlScale).toInt())
         val mh = max(1, (h * mlScale).toInt())
-        val mlBitmap = if (mlScale < 0.999f) Bitmap.createScaledBitmap(bitmap, mw, mh, true) else bitmap
+
+        // CRITICAL FIX: Ensure mlBitmap is ALWAYS a readable software ARGB_8888 bitmap
+        // (getScaledFrameAtTime on Android 9+ can return HARDWARE/RGB_565 bitmaps where getPixels() crashes!)
+        val scaledTmp = if (mlScale < 0.999f) Bitmap.createScaledBitmap(bitmap, mw, mh, true) else bitmap
+        val mlBitmap = if (scaledTmp.config != Bitmap.Config.ARGB_8888) {
+            val swCopy = scaledTmp.copy(Bitmap.Config.ARGB_8888, false)
+            if (scaledTmp !== bitmap && !scaledTmp.isRecycled) scaledTmp.recycle()
+            swCopy ?: bitmap
+        } else {
+            scaledTmp
+        }
+
+        fun cleanupMlBitmap() {
+            if (mlBitmap !== bitmap && !mlBitmap.isRecycled) mlBitmap.recycle()
+        }
 
         try {
             val image = InputImage.fromBitmap(mlBitmap, 0)
@@ -504,30 +518,57 @@ object DepthGenerator {
                     try {
                         val mask = result.foregroundConfidenceMask
                         if (mask == null) {
-                            if (mlBitmap !== bitmap) mlBitmap.recycle()
+                            cleanupMlBitmap()
                             if (cont.isActive) cont.resume(null)
                             return@addOnSuccessListener
                         }
                         val mn = mw * mh
                         val conf = FloatArray(mn)
+                        val strong = BooleanArray(mn)
+                        val weak = BooleanArray(mn)
                         mask.rewind()
                         var fgCount = 0
                         for (i in 0 until mn) {
                             val c = mask.get()
                             conf[i] = c
-                            if (c >= 0.42f) fgCount++
+                            if (c >= 0.40f) {
+                                strong[i] = true
+                                fgCount++
+                            }
+                            if (c >= 0.13f) weak[i] = true
                         }
-                        if (fgCount < mn / 220) {
-                            if (mlBitmap !== bitmap) mlBitmap.recycle()
+                        if (fgCount < mn / 300) {
+                            cleanupMlBitmap()
                             if (cont.isActive) cont.resume(null)
                             return@addOnSuccessListener
                         }
 
-                        // Color-affinity edge-guided bilateral refinement (snaps soft edges to true RGB boundaries)
+                        // Hysteresis flood-fill: keeps dark/low-contrast parts of the subject attached to core
+                        val keep = BooleanArray(mn)
+                        val queue = IntArray(mn)
+                        var qHead = 0
+                        var qTail = 0
+                        for (i in 0 until mn) {
+                            if (strong[i]) {
+                                keep[i] = true
+                                queue[qTail++] = i
+                            }
+                        }
+                        while (qHead < qTail) {
+                            val cur = queue[qHead++]
+                            val cx = cur % mw
+                            val cy = cur / mw
+                            if (cx > 0 && weak[cur - 1] && !keep[cur - 1]) { keep[cur - 1] = true; queue[qTail++] = cur - 1 }
+                            if (cx + 1 < mw && weak[cur + 1] && !keep[cur + 1]) { keep[cur + 1] = true; queue[qTail++] = cur + 1 }
+                            if (cy > 0 && weak[cur - mw] && !keep[cur - mw]) { keep[cur - mw] = true; queue[qTail++] = cur - mw }
+                            if (cy + 1 < mh && weak[cur + mw] && !keep[cur + mw]) { keep[cur + mw] = true; queue[qTail++] = cur + mw }
+                        }
+
+                        // Color-affinity edge-guided bilateral refinement on boundary band only (fast & razor-sharp!)
                         val rgb = IntArray(mn)
                         mlBitmap.getPixels(rgb, 0, mw, 0, 0, mw, mh)
                         val refined = IntArray(mn)
-                        val invSigmaColor = 1f / (42f * 42f)
+                        val invSigmaColor = 1f / (44f * 44f)
 
                         for (y in 0 until mh) {
                             val row = y * mw
@@ -535,14 +576,13 @@ object DepthGenerator {
                             val y1 = min(mh - 1, y + 2)
                             for (x in 0 until mw) {
                                 val idx = row + x
-                                val c0 = conf[idx]
-                                // Fast path: deep interior or clear background needs zero bilateral filtering!
-                                if (c0 >= 0.88f) {
-                                    refined[idx] = Color.WHITE
+                                if (!keep[idx]) {
+                                    refined[idx] = Color.BLACK
                                     continue
                                 }
-                                if (c0 <= 0.08f) {
-                                    refined[idx] = Color.BLACK
+                                val c0 = conf[idx]
+                                if (c0 >= 0.85f) {
+                                    refined[idx] = Color.WHITE
                                     continue
                                 }
                                 val p0 = rgb[idx]
@@ -565,12 +605,11 @@ object DepthGenerator {
                                         val dist2 = (dr * dr + dg * dg + db * db).toFloat()
                                         val weight = 1f / (1f + dist2 * invSigmaColor)
                                         wSum += weight
-                                        vSum += weight * conf[nIdx]
+                                        vSum += weight * (if (keep[nIdx]) conf[nIdx] else 0f)
                                     }
                                 }
                                 val avg = if (wSum > 0f) vSum / wSum else c0
-                                // Crisp S-curve matte
-                                val sharp = ((avg - 0.24f) / 0.44f).coerceIn(0f, 1f)
+                                val sharp = ((avg - 0.18f) / 0.44f).coerceIn(0f, 1f)
                                 val v = (sharp * 255f).toInt().coerceIn(0, 255)
                                 refined[idx] = Color.rgb(v, v, v)
                             }
@@ -579,22 +618,22 @@ object DepthGenerator {
                         val smallMask = Bitmap.createBitmap(mw, mh, Bitmap.Config.ARGB_8888).apply {
                             setPixels(refined, 0, mw, 0, 0, mw, mh)
                         }
-                        if (mlBitmap !== bitmap) mlBitmap.recycle()
+                        cleanupMlBitmap()
                         val finalMask = if (mw != w || mh != h) {
                             Bitmap.createScaledBitmap(smallMask, w, h, true).also { smallMask.recycle() }
                         } else smallMask
                         if (cont.isActive) cont.resume(finalMask)
                     } catch (_: Throwable) {
-                        if (mlBitmap !== bitmap) mlBitmap.recycle()
+                        cleanupMlBitmap()
                         if (cont.isActive) cont.resume(null)
                     }
                 }
                 .addOnFailureListener {
-                    if (mlBitmap !== bitmap) mlBitmap.recycle()
+                    cleanupMlBitmap()
                     if (cont.isActive) cont.resume(null)
                 }
         } catch (_: Throwable) {
-            if (mlBitmap !== bitmap) mlBitmap.recycle()
+            cleanupMlBitmap()
             if (cont.isActive) cont.resume(null)
         }
     }
