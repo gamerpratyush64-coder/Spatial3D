@@ -35,11 +35,13 @@ object UiAnimator {
         if (hasPlayedLaunchAnim) return
         hasPlayedLaunchAnim = true
         val decor = activity.window?.decorView as? ViewGroup ?: return
+        var overlayRef: SpatialLaunchOverlayView? = null
         val overlay = SpatialLaunchOverlayView(activity) {
             decor.post {
-                try { decor.removeView(overlay) } catch (_: Throwable) {}
+                try { overlayRef?.let { decor.removeView(it) } } catch (_: Throwable) {}
             }
         }
+        overlayRef = overlay
         overlay.layoutParams = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
