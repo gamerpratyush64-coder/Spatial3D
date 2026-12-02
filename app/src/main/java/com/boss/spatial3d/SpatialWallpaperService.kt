@@ -278,6 +278,7 @@ class SpatialWallpaperService : WallpaperService() {
 
             val initPrefs = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
             renderer.depthEffectEnabled = initPrefs.getBoolean("depth_effect_enabled", true)
+            renderer.liveDepthEffectEnabled = initPrefs.getBoolean("live_depth_effect_enabled", false)
             renderer.dynamicVideoTracking = initPrefs.getBoolean("dynamic_video_tracking", true)
             renderer.preventVideoPause = initPrefs.getBoolean("prevent_video_pause", true)
             glSurfaceView = WallpaperGLSurfaceView(applicationContext).apply {
@@ -342,6 +343,7 @@ class SpatialWallpaperService : WallpaperService() {
                 renderer.useSeparateHomeVideo = prefs.getBoolean("use_separate_home_video", true)
                 renderer.useSeparateHome = prefs.getBoolean("use_separate_home", true)
                 renderer.depthEffectEnabled = prefs.getBoolean("depth_effect_enabled", true)
+                renderer.liveDepthEffectEnabled = prefs.getBoolean("live_depth_effect_enabled", false)
                 renderer.dynamicVideoTracking = prefs.getBoolean("dynamic_video_tracking", true)
                 renderer.preventVideoPause = prefs.getBoolean("prevent_video_pause", true)
                 val maxDisplayHz = AppThemeConfig.getDeviceMaxRefreshRate(applicationContext)

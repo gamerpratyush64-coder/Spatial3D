@@ -84,36 +84,61 @@ class LiveVideoActivity : AppCompatActivity() {
         if (uri != null) {
             val target = pendingTarget
             val pb = if (target == "home") homeProgress else lockProgress
+            // CRITICAL CRASH FIX: Release active preview MediaPlayer BEFORE overwriting the video file!
+            releasePreviewPlayer()
             pb.visibility = View.VISIBLE
             lifecycleScope.launch {
                 try {
+                    val outFile = File(filesDir, if (target == "home") "home_video.mp4" else "bg_video.mp4")
                     withContext(Dispatchers.IO) {
-                        val outFile = File(filesDir, if (target == "home") "home_video.mp4" else "bg_video.mp4")
+                        val tmpFile = File(filesDir, "${outFile.name}.tmp")
                         contentResolver.openInputStream(uri)?.use { input ->
-                            FileOutputStream(outFile).use { output -> input.copyTo(output) }
+                            java.io.BufferedOutputStream(FileOutputStream(tmpFile), 65536).use { output ->
+                                input.copyTo(output, 65536)
+                                output.flush()
+                            }
+                        } ?: throw IllegalStateException("Could not open selected video")
+                        if (!tmpFile.renameTo(outFile)) {
+                            tmpFile.copyTo(outFile, overwrite = true)
+                            tmpFile.delete()
                         }
                         val otherFile = File(filesDir, if (target == "home") "bg_video.mp4" else "home_video.mp4")
                         if (!otherFile.exists() && outFile.exists()) {
                             outFile.copyTo(otherFile, overwrite = true)
                         }
                     }
-                    val savedFile = File(filesDir, if (target == "home") "home_video.mp4" else "bg_video.mp4")
-                    DepthGenerator.generateVideoDepthMask(this@LiveVideoActivity, savedFile, target)
-                    if (target == "lock" && !File(filesDir, "home_video_frames/meta.txt").exists()) {
-                        DepthGenerator.copyVideoDepthSequence(this@LiveVideoActivity, "lock", "home")
-                    }
-                    val otherPfx = if (target == "home") "lock_video_" else "home_video_"
-                    val curPfx = if (target == "home") "home_video_" else "lock_video_"
-                    if (!File(filesDir, "${otherPfx}depth.png").exists() && File(filesDir, "${curPfx}depth.png").exists()) {
-                        withContext(Dispatchers.IO) {
-                            File(filesDir, "${curPfx}photo.png").copyTo(File(filesDir, "${otherPfx}photo.png"), overwrite = true)
-                            File(filesDir, "${curPfx}depth.png").copyTo(File(filesDir, "${otherPfx}depth.png"), overwrite = true)
+
+                    val sp = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
+                    val liveDepthOn = sp.getBoolean("live_depth_effect_enabled", false)
+                    val trackOn = sp.getBoolean("dynamic_video_tracking", true)
+
+                    // Only generate full-resolution hero mask + 0.25s tracking if Experimental 3D Depth Effect is ON!
+                    if (liveDepthOn) {
+                        DepthGenerator.generateVideoHeroMaskFast(this@LiveVideoActivity, outFile, target)
+                        val otherPfx = if (target == "home") "lock_video_" else "home_video_"
+                        val curPfx = if (target == "home") "home_video_" else "lock_video_"
+                        if (!File(filesDir, "${otherPfx}depth.png").exists() && File(filesDir, "${curPfx}depth.png").exists()) {
+                            withContext(Dispatchers.IO) {
+                                File(filesDir, "${curPfx}photo.png").copyTo(File(filesDir, "${otherPfx}photo.png"), overwrite = true)
+                                File(filesDir, "${curPfx}depth.png").copyTo(File(filesDir, "${otherPfx}depth.png"), overwrite = true)
+                            }
+                        }
+                        if (trackOn) {
+                            val appCtx = applicationContext
+                            kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                                try {
+                                    DepthGenerator.generateVideoDepthMask(appCtx, outFile, target, skipHero = true)
+                                    if (target == "lock" && !File(appCtx.filesDir, "home_video_frames/meta.txt").exists()) {
+                                        DepthGenerator.copyVideoDepthSequence(appCtx, "lock", "home")
+                                    }
+                                } catch (_: Throwable) {}
+                            }
                         }
                     }
 
-                    val prefs = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).edit()
-                    if (target == "home") prefs.putBoolean("use_separate_home_video", true)
-                    prefs.apply()
+                    val ed = sp.edit()
+                    if (target == "home") ed.putBoolean("use_separate_home_video", true)
+                    ed.apply()
 
                     VideoCropConfig.reset(this@LiveVideoActivity, target)
                     activePreviewTarget = target
@@ -289,7 +314,7 @@ class LiveVideoActivity : AppCompatActivity() {
         switchPreventPause.isChecked = prefs.getBoolean("prevent_video_pause", true)
         switchPreserveEgl.isChecked = prefs.getBoolean("preserve_egl_context", true)
         switchDualLive.isChecked = prefs.getBoolean("use_separate_home_video", true)
-        switchDepthEffect.isChecked = prefs.getBoolean("depth_effect_enabled", true)
+        switchDepthEffect.isChecked = prefs.getBoolean("live_depth_effect_enabled", false)
         switchDynamicTracking.isChecked = prefs.getBoolean("dynamic_video_tracking", true)
         switchBatterySaverDetect.isChecked = prefs.getBoolean("video_battery_saver_detect", false)
         switchLiveShowClock.isChecked = ClockConfig.load(this, true).enabled
@@ -316,7 +341,7 @@ class LiveVideoActivity : AppCompatActivity() {
             prefs.edit().putBoolean("use_separate_home_video", checked).apply()
             updateDualHint(checked)
         }
-        switchDepthEffect.setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("depth_effect_enabled", checked).apply() }
+        switchDepthEffect.setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("live_depth_effect_enabled", checked).apply() }
         switchDynamicTracking.setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("dynamic_video_tracking", checked).apply() }
         switchBatterySaverDetect.setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("video_battery_saver_detect", checked).apply() }
         switchLiveShowClock.setOnCheckedChangeListener { _, checked ->
@@ -367,7 +392,54 @@ class LiveVideoActivity : AppCompatActivity() {
             }
         }
 
+        findViewById<MaterialButton>(R.id.btnLiveAiModelPicker).setOnClickListener {
+            showLiveAiModelPopup()
+        }
         findViewById<MaterialButton>(R.id.btnApplyLiveVideo).setOnClickListener { applyLiveVideoWallpaper() }
+        UiAnimator.animateScreenEntrance(this)
+        findViewById<View>(android.R.id.content)?.let { UiAnimator.attachSpringPress(it) }
+    }
+
+    private fun showLiveAiModelPopup() {
+        val pal = AppThemeConfig.getPalette(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(18), dp(18), dp(14))
+        }
+        root.addView(TextView(this).apply {
+            text = "LIVE VIDEO AI SEGMENTATION"
+            textSize = 11f
+            letterSpacing = 0.08f
+            setTextColor(pal.accent)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding(dp(4), 0, 0, dp(4))
+        })
+        root.addView(TextView(this).apply {
+            text = "Select Active AI Model (1 at a time)"
+            textSize = 17.5f
+            setTextColor(Color.WHITE)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding(dp(4), 0, 0, dp(12))
+        })
+        var dlgRef: AlertDialog? = null
+        val selector = AppThemeConfig.buildThreeAiModelSelectorView(
+            context = this,
+            onNeedDownloadAiPlus = {
+                dlgRef?.dismiss()
+                startActivity(Intent(this, SettingsActivity::class.java))
+            },
+            onChanged = { model ->
+                findViewById<MaterialButton>(R.id.btnLiveAiModelPicker).text =
+                    "AI Model: ${AppThemeConfig.getAiModelLabel(model)}"
+            }
+        )
+        root.addView(selector)
+        val dlg = AppThemeConfig.stylePopupDialog(
+            this,
+            AlertDialog.Builder(this).setView(root).setPositiveButton("Done", null).create()
+        )
+        dlgRef = dlg
+        dlg.show()
     }
 
     override fun onResume() {
@@ -375,9 +447,10 @@ class LiveVideoActivity : AppCompatActivity() {
         AppThemeConfig.applyToActivity(this)
         styleThemeAccents()
         val prefs = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
-        switchDepthEffect.isChecked = prefs.getBoolean("depth_effect_enabled", true)
+        switchDepthEffect.isChecked = prefs.getBoolean("live_depth_effect_enabled", false)
         switchLiveShowClock.isChecked = ClockConfig.load(this, true).enabled
         tvLiveAodSub.text = AodConfig.summary(this, true)
+        findViewById<MaterialButton>(R.id.btnLiveAiModelPicker).text = "AI Model: ${AppThemeConfig.getAiModelLabel(AppThemeConfig.getActiveAiModel(this))}"
         refreshCardsAndPreview()
         refreshLiveRecents()
     }
@@ -706,7 +779,7 @@ class LiveVideoActivity : AppCompatActivity() {
             pb.visibility = View.VISIBLE
             lifecycleScope.launch {
                 try {
-                    DepthGenerator.generateVideoDepthMask(this@LiveVideoActivity, file, target)
+                    DepthGenerator.generateVideoHeroMaskFast(this@LiveVideoActivity, file, target)
                     startActivity(Intent(this@LiveVideoActivity, MaskEditorActivity::class.java).apply {
                         putExtra("target", maskTarget)
                     })
@@ -735,7 +808,7 @@ class LiveVideoActivity : AppCompatActivity() {
         val lockFile = File(filesDir, "bg_video.mp4")
         val homeFile = File(filesDir, "home_video.mp4")
         val isVideoActive = getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).getBoolean("use_video_bg", false)
-        tvLiveModeBadge.text = if (isVideoActive) "Active • v5.7" else "v5.7"
+        tvLiveModeBadge.text = if (isVideoActive) "Active • v6.0" else "v6.0"
 
         lifecycleScope.launch {
             val lockInfo = withContext(Dispatchers.IO) { extractVideoThumbAndMeta(lockFile) }
@@ -871,21 +944,34 @@ class LiveVideoActivity : AppCompatActivity() {
             .putBoolean("prevent_video_pause", switchPreventPause.isChecked)
             .putBoolean("preserve_egl_context", switchPreserveEgl.isChecked)
             .putBoolean("use_separate_home_video", switchDualLive.isChecked)
-            .putBoolean("depth_effect_enabled", switchDepthEffect.isChecked)
+            .putBoolean("live_depth_effect_enabled", switchDepthEffect.isChecked)
             .putBoolean("dynamic_video_tracking", switchDynamicTracking.isChecked)
             .apply()
 
         // Sync Live AOD service state cleanly on Apply!
         applyLiveAodServiceState(AodConfig.load(this, true))
 
-        val needLockMask = switchDepthEffect.isChecked && lockExists && (!File(filesDir, "lock_video_depth.png").exists() || (switchDynamicTracking.isChecked && !File(filesDir, "lock_video_frames/meta.txt").exists()))
-        val needHomeMask = switchDepthEffect.isChecked && homeExists && (!File(filesDir, "home_video_depth.png").exists() || (switchDynamicTracking.isChecked && !File(filesDir, "home_video_frames/meta.txt").exists()))
-        if (needLockMask || needHomeMask) {
+        val needLockHero = switchDepthEffect.isChecked && lockExists && !File(filesDir, "lock_video_depth.png").exists()
+        val needHomeHero = switchDepthEffect.isChecked && homeExists && !File(filesDir, "home_video_depth.png").exists()
+        if (switchDepthEffect.isChecked && switchDynamicTracking.isChecked) {
+            val appCtx = applicationContext
+            val needLockSeq = lockExists && !File(filesDir, "lock_video_frames/meta.txt").exists()
+            val needHomeSeq = homeExists && !File(filesDir, "home_video_frames/meta.txt").exists()
+            if (needLockSeq || needHomeSeq) {
+                kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        if (needLockSeq) DepthGenerator.generateVideoDepthMask(appCtx, File(appCtx.filesDir, "bg_video.mp4"), "lock", skipHero = true)
+                        if (needHomeSeq) DepthGenerator.generateVideoDepthMask(appCtx, File(appCtx.filesDir, "home_video.mp4"), "home", skipHero = true)
+                    } catch (_: Throwable) {}
+                }
+            }
+        }
+        if (needLockHero || needHomeHero) {
             lockProgress.visibility = View.VISIBLE
             lifecycleScope.launch {
                 try {
-                    if (needLockMask) DepthGenerator.generateVideoDepthMask(this@LiveVideoActivity, File(filesDir, "bg_video.mp4"), "lock")
-                    if (needHomeMask) DepthGenerator.generateVideoDepthMask(this@LiveVideoActivity, File(filesDir, "home_video.mp4"), "home")
+                    if (needLockHero) DepthGenerator.generateVideoHeroMaskFast(this@LiveVideoActivity, File(filesDir, "bg_video.mp4"), "lock")
+                    if (needHomeHero) DepthGenerator.generateVideoHeroMaskFast(this@LiveVideoActivity, File(filesDir, "home_video.mp4"), "home")
                 } catch (_: Throwable) {} finally {
                     lockProgress.visibility = View.GONE
                     launchWallpaperChooser()

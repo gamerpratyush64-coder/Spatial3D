@@ -56,6 +56,179 @@ object AppThemeConfig {
 
 
 
+
+    // --- V6 Three-Model Mutually Exclusive AI Engine Selector (Only 1 active at a time!) ---
+    const val AI_MODEL_NATIVE_V1 = 0  // Classic built-in ML Kit Subject Segmentation
+    const val AI_MODEL_NATIVE_V2 = 1  // Upgraded Native AI v2 (Experimental — faster & sharper edge refinement)
+    const val AI_MODEL_AI_PLUS = 2    // AI Plus (RMBG-1.4 ONNX downloaded from Settings — Static & Live)
+
+    fun getActiveAiModel(context: Context): Int {
+        val prefs = context.getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
+        if (!prefs.contains("active_ai_model")) {
+            // Migrate existing user preference smoothly
+            return if (OnnxAiEngine.isRmbgActive(context)) AI_MODEL_AI_PLUS else AI_MODEL_NATIVE_V1
+        }
+        val m = prefs.getInt("active_ai_model", AI_MODEL_NATIVE_V1).coerceIn(0, 2)
+        // If AI Plus was selected but model file was deleted, safely fall back to Native AI v1
+        return if (m == AI_MODEL_AI_PLUS && !OnnxAiEngine.isRmbgReady(context)) AI_MODEL_NATIVE_V1 else m
+    }
+
+    fun setActiveAiModel(context: Context, model: Int) {
+        val resolved = if (model == AI_MODEL_AI_PLUS && !OnnxAiEngine.isRmbgReady(context)) {
+            AI_MODEL_NATIVE_V1
+        } else {
+            model.coerceIn(0, 2)
+        }
+        context.getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE).edit()
+            .putInt("active_ai_model", resolved)
+            .apply()
+        OnnxAiEngine.setRmbgEnabled(context, resolved == AI_MODEL_AI_PLUS)
+    }
+
+    fun getAiModelLabel(model: Int): String = when (model) {
+        AI_MODEL_NATIVE_V2 -> "Native AI v2 (Experimental)"
+        AI_MODEL_AI_PLUS -> "AI Plus (RMBG-1.4)"
+        else -> "Native AI v1 (Classic)"
+    }
+
+    /**
+     * Builds the V6 mutually exclusive 3-AI-Model card used in Magic Mask options (Static & Live)
+     * and in Settings -> Pro AI Modules. Turning one ON automatically turns the other two OFF.
+     */
+    fun buildThreeAiModelSelectorView(
+        context: Context,
+        onNeedDownloadAiPlus: () -> Unit,
+        onChanged: ((Int) -> Unit)? = null
+    ): LinearLayout {
+        val pal = getPalette(context)
+        val density = context.resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+
+        val container = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+        val thumbColors = ColorStateList(states, intArrayOf(pal.accent, Color.parseColor("#938F99")))
+        val trackColors = ColorStateList(states, intArrayOf(pal.container, Color.parseColor("#35343C")))
+
+        val switches = arrayOfNulls<SwitchMaterial>(3)
+        var updating = false
+
+        fun syncSwitches(activeModel: Int) {
+            updating = true
+            for (i in 0..2) {
+                switches[i]?.isChecked = (i == activeModel)
+            }
+            updating = false
+        }
+
+        fun addModelRow(
+            modelIdx: Int,
+            title: String,
+            badgeText: String,
+            badgeColorHex: String,
+            subtitle: String
+        ) {
+            val card = MaterialCardView(context).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(8) }
+                radius = dp(16).toFloat()
+                setCardBackgroundColor(Color.parseColor("#1D1E25"))
+                strokeWidth = dp(1)
+                strokeColor = Color.parseColor("#2E303B")
+                cardElevation = 0f
+            }
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(11), dp(12), dp(11))
+            }
+            val col = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            col.addView(TextView(context).apply {
+                text = title
+                textSize = 13.5f
+                setTextColor(Color.WHITE)
+                setTypeface(null, android.graphics.Typeface.BOLD)
+            })
+            col.addView(TextView(context).apply {
+                text = badgeText
+                textSize = 10.5f
+                setTextColor(Color.parseColor(badgeColorHex))
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setPadding(0, dp(1), 0, dp(2))
+            })
+            col.addView(TextView(context).apply {
+                text = subtitle
+                textSize = 11f
+                setTextColor(Color.parseColor("#A0ABC0"))
+            })
+
+            val sw = SwitchMaterial(context).apply {
+                thumbTintList = thumbColors
+                trackTintList = trackColors
+            }
+            switches[modelIdx] = sw
+
+            sw.setOnCheckedChangeListener { _, checked ->
+                if (updating) return@setOnCheckedChangeListener
+                if (checked) {
+                    if (modelIdx == AI_MODEL_AI_PLUS && !OnnxAiEngine.isRmbgReady(context)) {
+                        syncSwitches(getActiveAiModel(context))
+                        Toast.makeText(context, "Download AI Plus (RMBG-1.4) in Settings first!", Toast.LENGTH_SHORT).show()
+                        onNeedDownloadAiPlus()
+                        return@setOnCheckedChangeListener
+                    }
+                    setActiveAiModel(context, modelIdx)
+                    syncSwitches(modelIdx)
+                    onChanged?.invoke(modelIdx)
+                } else {
+                    // Always keep exactly ONE model active — fallback to Native AI v1 if user turns off current model
+                    val fallback = if (modelIdx == AI_MODEL_NATIVE_V1) AI_MODEL_NATIVE_V2 else AI_MODEL_NATIVE_V1
+                    setActiveAiModel(context, fallback)
+                    syncSwitches(fallback)
+                    onChanged?.invoke(fallback)
+                }
+            }
+
+            row.addView(col)
+            row.addView(sw)
+            card.addView(row)
+            container.addView(card)
+        }
+
+        addModelRow(
+            AI_MODEL_NATIVE_V1,
+            "Native AI v1 (Classic)",
+            "Built-in • Stable",
+            "#93C5FD",
+            "Default inbuilt image & object segmenter for Static & Live wallpapers."
+        )
+        addModelRow(
+            AI_MODEL_NATIVE_V2,
+            "Native AI v2 (Upgraded)",
+            "Experimental • Faster & Sharper",
+            "#FCD34D",
+            "Edge-guided bilateral color refinement — faster cutouts with crisper borders."
+        )
+        val aiPlusReady = OnnxAiEngine.isRmbgReady(context)
+        addModelRow(
+            AI_MODEL_AI_PLUS,
+            "AI Plus (RMBG-1.4 ONNX)",
+            if (aiPlusReady) "Installed ✓ • Studio Grade" else "Not Downloaded • Tap Settings",
+            if (aiPlusReady) "#6EE7B7" else "#FDA4AF",
+            "Pro neural cutout model usable on both Static & Live Video wallpapers."
+        )
+
+        syncSwitches(getActiveAiModel(context))
+        return container
+    }
+
     // --- Device-Specific Display Refresh Rate Detection (60Hz / 90Hz / 120Hz / 144Hz+) ---
     fun getDeviceMaxRefreshRate(context: Context): Int {
         return try {

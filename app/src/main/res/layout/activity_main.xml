@@ -74,7 +74,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="v5.7"
+                    android:text="v6.0"
                     android:textColor="#D0BCFF"
                     android:textSize="12sp"
                     android:textStyle="bold" />
@@ -984,7 +984,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:gravity="center"
-                android:text="Spatial3D v5.7 • Developed by dev.pr@tyush.404"
+                android:text="Spatial3D v6.0 • Developed by dev.pr@tyush.404"
                 android:textColor="#6B7080"
                 android:textSize="11sp" />
         </LinearLayout>

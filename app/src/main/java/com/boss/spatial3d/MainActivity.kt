@@ -167,6 +167,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        UiAnimator.playAppLaunchAnimationIfNeeded(this)
 
         lockPreviewView = findViewById(R.id.lockPreviewView)
         homePreviewView = findViewById(R.id.homePreviewView)
@@ -283,6 +284,8 @@ class MainActivity : AppCompatActivity() {
         updateAodBadge()
         loadBothPreviews()
         refreshRecents()
+        UiAnimator.animateScreenEntrance(this)
+        findViewById<View>(android.R.id.content)?.let { UiAnimator.attachSpringPress(it) }
     }
 
     override fun onResume() {
@@ -310,11 +313,17 @@ class MainActivity : AppCompatActivity() {
 
         val infoText = TextView(this).apply {
             text = """
-                Spatial3D • Version 5.7
+                Spatial3D • Version 6.0 (V6)
                 Developer: dev.pr@tyush.404
-                Engine: OpenGL ES 2.0 + ONNX Neural AI (RMBG-1.4 & MI-GAN)
+                Engine: OpenGL ES 2.0 + 3-Model AI Engine (Native v1 / Native v2 Experimental / AI Plus)
 
-                ━━ v5.7 (Current) ━━
+                ━━ v6.0 (Current) ━━
+                • Fixed Magic Mask Save crash (atomic buffered writes, zero-OOM dimension peek, safe inpaint fallback) & Live Video selection crash (safe preview MediaPlayer release + atomic video copy) with ZERO resolution drop
+                • Fixed Live Video 3D Depth Effect (true foreground/background 3D parallax + drop shadow + 0.25s moving object tracking), listed as Experimental and OFF by default
+                • Added 3 mutually exclusive AI Models (only 1 active at a time) across Static & Live Magic Mask + Settings: Native AI v1 (Classic), Native AI v2 (Experimental — faster & sharper bilateral refinement), and AI Plus (RMBG-1.4 ONNX)
+                • Added V6 Launch Animation (3 layered tiles stack into the icon, drop onto the screen, and expand a circular ripple to open the UI) + faithful staggered card entrances & tactile spring press animations across the whole UI
+
+                ━━ v5.7 ━━
                 • Equal Top-Level Static 3D & Live Video UI: elevated Live Video out from below Static into a 50/50 top segmented mode switcher ([ Static 3D | Live Video ]) with identical Personalize header, Studio & Customization cards, and sticky Apply pill
                 • 100% Independent Clock Faces, Custom Texts, Always-On Display (AOD), and Apply Buttons for Static 3D vs Live Video (changing a clock face, AOD, or applying in one mode never touches the other!)
 
@@ -1264,6 +1273,23 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        root.addView(TextView(this).apply {
+            text = "ACTIVE AI MODEL (ONLY 1 ON AT A TIME)"
+            textSize = 10.5f
+            letterSpacing = 0.08f
+            setTextColor(pal.accent)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding(dp(4), dp(8), 0, dp(8))
+        })
+        val aiModelSelector = AppThemeConfig.buildThreeAiModelSelectorView(
+            context = this,
+            onNeedDownloadAiPlus = {
+                dialogRef?.dismiss()
+                startActivity(Intent(this, SettingsActivity::class.java))
+            }
+        )
+        root.addView(aiModelSelector)
+
         val btnCancel = MaterialButton(this).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46)).apply {
                 topMargin = dp(4)
@@ -1279,7 +1305,7 @@ class MainActivity : AppCompatActivity() {
 
         val dlg = AppThemeConfig.stylePopupDialog(
             this,
-            AlertDialog.Builder(this).setView(root).create()
+            AlertDialog.Builder(this).setView(ScrollView(this).apply { addView(root) }).create()
         )
         dialogRef = dlg
         dlg.show()

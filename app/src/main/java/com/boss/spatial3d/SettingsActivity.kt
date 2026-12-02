@@ -195,6 +195,8 @@ class SettingsActivity : AppCompatActivity() {
         rebuildThemeSwatches()
         syncModeBtns()
         refreshAiSummary()
+        UiAnimator.animateScreenEntrance(this)
+        findViewById<View>(android.R.id.content)?.let { UiAnimator.attachSpringPress(it) }
     }
 
     override fun onResume() {
@@ -256,13 +258,11 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun refreshAiSummary() {
+        val activeName = AppThemeConfig.getAiModelLabel(AppThemeConfig.getActiveAiModel(this))
         val r = OnnxAiEngine.isRmbgReady(this)
         val m = OnnxAiEngine.isMiganReady(this)
-        tvAiStatus.text = when {
-            r && m -> "RMBG-1.4 & MI-GAN Installed ✓ • Tap to toggle or re-run"
-            r || m -> "Partially installed • Tap to manage"
-            else -> "Not downloaded (~72 MB) • Tap to install"
-        }
+        val pack = if (r && m) "AI Plus Pack Installed ✓" else "AI Plus Pack Not Downloaded"
+        tvAiStatus.text = "Active: $activeName • $pack"
     }
 
     private fun showAiModelsDialog() {
@@ -412,7 +412,19 @@ class SettingsActivity : AppCompatActivity() {
         swMigan.setOnCheckedChangeListener { _, checked -> OnnxAiEngine.setMiganEnabled(this, checked); refreshStatus() }
 
         refreshStatus()
-        root.addView(rmbgCard)
+        root.addView(TextView(this).apply {
+            text = "ACTIVE SEGMENTATION MODEL (1 AT A TIME)"
+            textSize = 10.5f
+            letterSpacing = 0.08f
+            setTextColor(pal.accent)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding(dp(2), 0, 0, dp(8))
+        })
+        root.addView(AppThemeConfig.buildThreeAiModelSelectorView(
+            context = this,
+            onNeedDownloadAiPlus = { btnDownloadAll.performClick() },
+            onChanged = { refreshStatus() }
+        ))
         root.addView(miganCard)
         root.addView(progBar)
         root.addView(tvProg)

@@ -75,7 +75,7 @@
                     android:id="@+id/tvLiveModeBadge"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="v5.7"
+                    android:text="v6.0"
                     android:textColor="#D0BCFF"
                     android:textSize="12sp"
                     android:textStyle="bold" />
@@ -993,7 +993,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="3D Depth Effect"
+                                android:text="3D Depth Effect (Experimental)"
                                 android:textColor="#FFFFFF"
                                 android:textSize="14.5sp"
                                 android:textStyle="bold" />
@@ -1002,7 +1002,7 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
-                                android:text="Places Clock and Custom Text behind foreground subjects."
+                                android:text="Spatial 3D parallax + 0.25s moving object depth. OFF by default."
                                 android:textColor="#A0ABC0"
                                 android:textSize="11.5sp" />
                         </LinearLayout>
@@ -1011,7 +1011,7 @@
                             android:id="@+id/switchLiveDepthEffect"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:checked="true" />
+                            android:checked="false" />
                     </LinearLayout>
 
                     <View
@@ -1055,7 +1055,7 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
-                                android:text="Refreshes clock depth in real time as biker/object moves"
+                                android:text="Tracks objects per 0.25s using active AI model (Native v1/v2 or AI Plus)"
                                 android:textColor="#A0ABC0"
                                 android:textSize="11.5sp" />
                         </LinearLayout>
@@ -1066,6 +1066,24 @@
                             android:layout_height="wrap_content"
                             android:checked="true" />
                     </LinearLayout>
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnLiveAiModelPicker"
+                        android:layout_width="match_parent"
+                        android:layout_height="40dp"
+                        android:layout_marginTop="10dp"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:text="AI Model: Native AI v1 (Classic)"
+                        android:textColor="#FFFFFF"
+                        android:textSize="11.5sp"
+                        app:backgroundTint="#23242D"
+                        app:cornerRadius="13dp"
+                        app:icon="@drawable/ic_oos_magic"
+                        app:iconGravity="textStart"
+                        app:iconPadding="6dp"
+                        app:iconSize="15dp"
+                        app:iconTint="#D0BCFF" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnRetrackVideoMotion"
@@ -1225,7 +1243,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:gravity="center"
-                android:text="Spatial3D v5.7 • Developed by dev.pr@tyush.404"
+                android:text="Spatial3D v6.0 • Developed by dev.pr@tyush.404"
                 android:textColor="#6B7080"
                 android:textSize="11sp" />
         </LinearLayout>

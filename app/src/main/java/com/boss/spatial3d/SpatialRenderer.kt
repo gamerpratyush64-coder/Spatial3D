@@ -37,6 +37,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
     @Volatile var useVideoBg = false
     @Volatile var useSeparateHomeVideo = true
     @Volatile var depthEffectEnabled = true
+    @Volatile var liveDepthEffectEnabled = false
     @Volatile var dynamicVideoTracking = true
     @Volatile var preventVideoPause = true
     @Volatile var displayMaxFps = 60
@@ -379,35 +380,44 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             return smoothstep(0.12, 0.88, avg);
         }
 
+        float sampleBlendedMask(vec2 uv) {
+            float m0 = sampleMaskTexAA(uVideoMask, uv);
+            if (uMaskBlend > 0.005) {
+                float m1 = sampleMaskTexAA(uVideoMaskNext, uv);
+                return smoothstep(0.36, 0.64, mix(m0, m1, uMaskBlend));
+            }
+            return smoothstep(0.30, 0.70, m0);
+        }
+
         void main() {
             vec2 p = (vScreenUV - 0.5 - uCropPan) / (uZoom * uCropZoom);
             p *= uScale;
             p.x *= uCropFlip;
             vec2 rotP = vec2(p.x * uCropRot.x - p.y * uCropRot.y, p.x * uCropRot.y + p.y * uCropRot.x);
-            vec2 vidUV = clamp(rotP + 0.5 + uOffset * vec2(uIntensity * 0.35, uIntensity * 0.22), 0.001, 0.999);
+            vec2 baseUV = rotP + 0.5;
+
+            vec2 bgUV = clamp(baseUV + uOffset * vec2(uIntensity * 0.30, uIntensity * 0.18), 0.001, 0.999);
             vec2 clockUV = clamp(vScreenUV - uOffset * vec2(uIntensity * 0.16, uIntensity * 0.10), 0.001, 0.999);
 
-            vec3 vidColor = texture2D(uVideoBg, vidUV).rgb;
+            vec3 bgColor = texture2D(uVideoBg, bgUV).rgb;
             vec4 behindTex = texture2D(uClock, clockUV);
             vec4 frontTex = texture2D(uFrontOverlay, clockUV);
 
             // 1) Draw Behind-Subject Clock & Custom Text over video background
             float bAlpha = behindTex.a * uClockAlpha;
-            vec3 withBehind = vidColor * (1.0 - bAlpha) + behindTex.rgb * uClockAlpha;
+            vec3 withBehind = bgColor * (1.0 - bAlpha) + behindTex.rgb * uClockAlpha;
 
-            // 2) Dynamically occlude Behind-Subject layer with the moving subject mask (60 FPS temporal blend)
-            float fgAlpha = 0.0;
+            // 2) Experimental Live Video 3D Spatial Depth: true foreground parallax + drop shadow + dynamic occlusion!
+            vec3 afterDepth = withBehind;
             if (uDepthEnabled > 0.5 && uHasVideoMask > 0.5) {
-                float m0 = sampleMaskTexAA(uVideoMask, vidUV);
-                if (uMaskBlend > 0.005) {
-                    float m1 = sampleMaskTexAA(uVideoMaskNext, vidUV);
-                    // Crisp thresholded temporal interpolation prevents translucent ghosting/flashing over moving subjects
-                    fgAlpha = smoothstep(0.36, 0.64, mix(m0, m1, uMaskBlend));
-                } else {
-                    fgAlpha = smoothstep(0.30, 0.70, m0);
-                }
+                vec2 fgUV = clamp(baseUV - uOffset * vec2(uIntensity * 0.54, uIntensity * 0.32), 0.001, 0.999);
+                vec2 shadowUV = clamp(fgUV + uOffset * vec2(uIntensity * 0.14, uIntensity * 0.09), 0.001, 0.999);
+                float fgAlpha = sampleBlendedMask(fgUV);
+                float shadowMask = sampleBlendedMask(shadowUV);
+                vec3 fgColor = texture2D(uVideoBg, fgUV).rgb;
+                vec3 shadedMid = mix(withBehind, withBehind * 0.88, shadowMask * (1.0 - fgAlpha) * 0.30);
+                afterDepth = mix(shadedMid, fgColor, fgAlpha);
             }
-            vec3 afterDepth = mix(withBehind, vidColor, fgAlpha);
 
             // 3) Draw In-Front Clock & Custom Text above the subject
             float fAlpha = frontTex.a * uClockAlpha;
@@ -736,7 +746,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             var hasCurMask = if (useHomeSlot) hasHomeVideoMask else hasLockVideoMask
             var maskBlend = 0f
 
-            if (depthEffectEnabled && dynamicVideoTracking && seq != null && seq.buffers.isNotEmpty()) {
+            if (liveDepthEffectEnabled && dynamicVideoTracking && seq != null && seq.buffers.isNotEmpty()) {
                 val posMs = try { (activeMediaPlayer?.currentPosition ?: 0).toLong() + 75L } catch (_: Throwable) { 0L }
                 val (idx0, idx1, blend) = findSequenceFramePair(seq, posMs)
                 if (seq.uploadedIdxA != idx0) {
@@ -762,7 +772,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             GLES20.glUniform1i(GLES20.glGetUniformLocation(videoProgram, "uVideoMaskNext"), 4)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uMaskBlend"), maskBlend)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uHasVideoMask"), if (hasCurMask) 1f else 0f)
-            GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uDepthEnabled"), if (depthEffectEnabled) 1f else 0f)
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uDepthEnabled"), if (liveDepthEffectEnabled) 1f else 0f)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uAntiShimmer"), if (antiShimmerEnabled) 1f else 0f)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
             // Device-Specific Video Refresh Rate / Battery-Saving FPS Cap (up to panel max Hz: 60/90/120/144Hz)
@@ -950,25 +960,39 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
 
             val buffers = ArrayList<ByteBuffer>(times.size)
             val validTimes = ArrayList<Long>(times.size)
-            var seqW = 0
-            var seqH = 0
+            var seqW = props["width"]?.toIntOrNull() ?: 0
+            var seqH = props["height"]?.toIntOrNull() ?: 0
+            val binFile = File(seqDir, "masks.bin")
 
-            for (i in times.indices) {
-                val f = File(seqDir, String.format(java.util.Locale.US, "mask_%02d.png", i))
-                if (!f.exists()) continue
-                val rawBmp = BitmapFactory.decodeFile(f.absolutePath) ?: continue
-                val bmp = if (seqW == 0) {
-                    seqW = rawBmp.width
-                    seqH = rawBmp.height
-                    rawBmp
-                } else if (rawBmp.width != seqW || rawBmp.height != seqH) {
-                    Bitmap.createScaledBitmap(rawBmp, seqW, seqH, true).also { rawBmp.recycle() }
-                } else {
-                    rawBmp
+            if (binFile.exists() && seqW > 0 && seqH > 0) {
+                val frameBytes = seqW * seqH
+                val rawAll = binFile.readBytes()
+                val availFrames = min(times.size, rawAll.size / frameBytes)
+                for (i in 0 until availFrames) {
+                    val bb = ByteBuffer.allocateDirect(frameBytes).order(ByteOrder.nativeOrder())
+                    bb.put(rawAll, i * frameBytes, frameBytes)
+                    bb.position(0)
+                    buffers.add(bb)
+                    validTimes.add(times[i])
                 }
-                buffers.add(bitmapToLuminanceBuffer(bmp))
-                validTimes.add(times[i])
-                bmp.recycle()
+            } else {
+                for (i in times.indices) {
+                    val f = File(seqDir, String.format(java.util.Locale.US, "mask_%02d.png", i))
+                    if (!f.exists()) continue
+                    val rawBmp = BitmapFactory.decodeFile(f.absolutePath) ?: continue
+                    val bmp = if (seqW == 0) {
+                        seqW = rawBmp.width
+                        seqH = rawBmp.height
+                        rawBmp
+                    } else if (rawBmp.width != seqW || rawBmp.height != seqH) {
+                        Bitmap.createScaledBitmap(rawBmp, seqW, seqH, true).also { rawBmp.recycle() }
+                    } else {
+                        rawBmp
+                    }
+                    buffers.add(bitmapToLuminanceBuffer(bmp))
+                    validTimes.add(times[i])
+                    bmp.recycle()
+                }
             }
 
             if (buffers.isEmpty() || seqW <= 0 || seqH <= 0) return null
@@ -1034,7 +1058,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
 
         // 2) Load multi-keyframe dynamic motion sequence for Lock Video (or build in background if missing)
         lockVideoSeq = if (dynamicVideoTracking) loadSequenceForTarget("lock", videoMaskTextures[0], videoMaskTextures[1]) else null
-        if (dynamicVideoTracking && lockVideoSeq == null) {
+        if (liveDepthEffectEnabled && dynamicVideoTracking && lockVideoSeq == null) {
             triggerBackgroundVideoSeqBuild("lock")
         }
 
@@ -1051,7 +1075,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
 
         // 4) Load multi-keyframe dynamic motion sequence for Home Video (or build in background if missing)
         homeVideoSeq = if (dynamicVideoTracking) loadSequenceForTarget("home", videoMaskTextures[2], videoMaskTextures[3]) else null
-        if (dynamicVideoTracking && homeVideoSeq == null) {
+        if (liveDepthEffectEnabled && dynamicVideoTracking && homeVideoSeq == null) {
             triggerBackgroundVideoSeqBuild("home")
         }
     }
