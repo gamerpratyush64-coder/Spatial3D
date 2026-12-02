@@ -91,9 +91,10 @@ class SpatialWallpaperService : WallpaperService() {
                 sv.renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
                 return
             }
-            if (boost || !isOnDemandMode || (renderer.useVideoBg && !renderer.isBatterySaverPaused)) {
+            if (boost || (!isOnDemandMode && !renderer.useVideoBg)) {
                 sv.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
             } else {
+                // Event-driven rendering: Live Video renders strictly on hardware MediaCodec frame arrival (zero stutter!)
                 sv.renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
             }
         }
@@ -352,15 +353,7 @@ class SpatialWallpaperService : WallpaperService() {
                 renderer.videoTargetFps = targetVideoFps
                 val detectBatterySaver = prefs.getBoolean("video_battery_saver_detect", false)
                 renderer.isBatterySaverPaused = detectBatterySaver && powerManager.isPowerSaveMode
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-                    try {
-                        val hintFps = if (useVideo && !renderer.isBatterySaverPaused) targetVideoFps.toFloat() else 0f
-                        surfaceHolder?.surface?.setFrameRate(
-                            hintFps,
-                            android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT
-                        )
-                    } catch (_: Throwable) {}
-                }
+
                 glSurfaceView?.preserveEGLContextOnPause = prefs.getBoolean("preserve_egl_context", true)
                 renderer.antiShimmerEnabled = antiShimmer
                 renderer.liteMaskRam = liteMask
@@ -385,7 +378,7 @@ class SpatialWallpaperService : WallpaperService() {
                 }
 
                 val renderPref = prefs.getInt("render_mode", 0)
-                isOnDemandMode = (renderPref == 0) && !renderer.useVideoBg
+                isOnDemandMode = (renderPref == 0) || renderer.useVideoBg
                 setRenderBoost(false)
 
                 val locked = isPreview || keyguardManager.isKeyguardLocked

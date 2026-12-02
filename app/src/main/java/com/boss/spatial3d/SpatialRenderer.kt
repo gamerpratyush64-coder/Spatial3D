@@ -11,7 +11,11 @@ import android.opengl.GLES11Ext
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.GLUtils
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import java.io.FileInputStream
 import android.view.Surface
 import java.io.File
 import kotlinx.coroutines.launch
@@ -93,6 +97,8 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
     private var lastWatchdogRecoverMs = 0L
     private var syncedVideoPosMs = 0L
     private var syncedVideoUptimeMs = 0L
+    private val mainHandler = Handler(Looper.getMainLooper())
+    @Volatile private var lastVideoRenderRequestMs = 0L
 
     private val videoMaskTextures = IntArray(4) // 0=lockA, 1=lockB, 2=homeA, 3=homeB
     private var hasLockVideoMask = false
@@ -458,20 +464,37 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         try { homeVideoSurface?.release() } catch (_: Throwable) {}
         try { homeVideoSurfaceTexture?.release() } catch (_: Throwable) {}
 
+        val onFrameReady = SurfaceTexture.OnFrameAvailableListener { st ->
+            val now = SystemClock.uptimeMillis()
+            if (st === homeVideoSurfaceTexture) homeVideoFrameAvailable = true
+            else lockVideoFrameAvailable = true
+            lastVideoFrameArrivalMs = now
+
+            if (!isSurfaceVisible || isBatterySaverPaused) return@OnFrameAvailableListener
+            val maxHz = displayMaxFps.coerceIn(60, 240)
+            val fpsCap = videoTargetFps.coerceIn(15, maxHz)
+            if (fpsCap < maxHz - 2) {
+                val minIntervalMs = (1000L / fpsCap) - 2L
+                if (now - lastVideoRenderRequestMs < minIntervalMs) return@OnFrameAvailableListener
+            }
+            lastVideoRenderRequestMs = now
+            onRequestAnotherFrame?.invoke()
+        }
+
         lockVideoSurfaceTexture = SurfaceTexture(lockVideoTexId).apply {
-            setOnFrameAvailableListener {
-                lockVideoFrameAvailable = true
-                lastVideoFrameArrivalMs = SystemClock.uptimeMillis()
-                onRequestAnotherFrame?.invoke()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                setOnFrameAvailableListener(onFrameReady, mainHandler)
+            } else {
+                setOnFrameAvailableListener(onFrameReady)
             }
         }
         lockVideoSurface = Surface(lockVideoSurfaceTexture)
 
         homeVideoSurfaceTexture = SurfaceTexture(homeVideoTexId).apply {
-            setOnFrameAvailableListener {
-                homeVideoFrameAvailable = true
-                lastVideoFrameArrivalMs = SystemClock.uptimeMillis()
-                onRequestAnotherFrame?.invoke()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                setOnFrameAvailableListener(onFrameReady, mainHandler)
+            } else {
+                setOnFrameAvailableListener(onFrameReady)
             }
         }
         homeVideoSurface = Surface(homeVideoSurfaceTexture)
@@ -487,13 +510,14 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
     }
 
     fun pauseVideo() {
-        try {
-            if (activeMediaPlayer?.isPlaying == true) activeMediaPlayer?.pause()
-        } catch (_: Throwable) {}
+        mainHandler.post {
+            try {
+                if (activeMediaPlayer?.isPlaying == true) activeMediaPlayer?.pause()
+            } catch (_: Throwable) {}
+        }
     }
 
     fun markDecoderStaleForRebuild() {
-        // Called after long background stay (e.g. watching a movie 10-20 min) where OS reclaimed hardware MediaCodec
         videoNeedsRecover = true
         isVideoPreparing = false
     }
@@ -511,36 +535,40 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         }
 
         if (isVideoPreparing) {
-            if ((SystemClock.uptimeMillis() - videoPrepareStartedAtMs) < 2500L) return
+            if ((SystemClock.uptimeMillis() - videoPrepareStartedAtMs) < 3000L) return
             isVideoPreparing = false
             startSingleSlotVideoPlayer(targetSlot)
             return
         }
 
-        try {
-            val mp = activeMediaPlayer
-            if (mp != null && !mp.isPlaying) {
-                mp.start()
+        mainHandler.post {
+            try {
+                val mp = activeMediaPlayer
+                if (mp != null && !mp.isPlaying && isSurfaceVisible && !isBatterySaverPaused) {
+                    mp.start()
+                }
+                videoResumedAtMs = SystemClock.uptimeMillis()
+                syncedVideoUptimeMs = 0L
+                onRequestAnotherFrame?.invoke()
+            } catch (_: Throwable) {
+                videoNeedsRecover = true
+                onRequestAnotherFrame?.invoke()
             }
-            videoResumedAtMs = SystemClock.uptimeMillis()
-            // Drain any stale frame sitting in SurfaceTexture BufferQueue so MediaCodec never blocks!
-            if (targetSlot == 1) {
-                try { homeVideoSurfaceTexture?.updateTexImage() } catch (_: Throwable) {}
-            } else {
-                try { lockVideoSurfaceTexture?.updateTexImage() } catch (_: Throwable) {}
-            }
-        } catch (_: Throwable) {
-            startSingleSlotVideoPlayer(targetSlot)
         }
     }
 
     fun releaseVideo() {
-        try { activeMediaPlayer?.stop() } catch (_: Throwable) {}
-        try { activeMediaPlayer?.release() } catch (_: Throwable) {}
+        val oldMp = activeMediaPlayer
         activeMediaPlayer = null
         activeVideoSlot = -1
         isVideoPreparing = false
         videoNeedsRecover = false
+        if (oldMp != null) {
+            mainHandler.post {
+                try { oldMp.stop() } catch (_: Throwable) {}
+                try { oldMp.release() } catch (_: Throwable) {}
+            }
+        }
     }
 
     private fun shouldUseHomeVideoSlot(): Boolean {
@@ -551,7 +579,6 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
     }
 
     private fun startSingleSlotVideoPlayer(slot: Int) {
-        releaseVideo()
         val lockFile = File(context.filesDir, "bg_video.mp4")
         val homeFile = File(context.filesDir, "home_video.mp4")
 
@@ -564,69 +591,83 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
 
         val videoFile = if (chosenSlot == 1) homeFile else lockFile
         val targetSurface = if (chosenSlot == 1) (homeVideoSurface ?: lockVideoSurface) else lockVideoSurface
-        if (targetSurface == null) return
+        if (targetSurface == null || !targetSurface.isValid) return
 
-        // Drain any leftover buffer before attaching new MediaPlayer
-        if (chosenSlot == 1) {
-            try { homeVideoSurfaceTexture?.updateTexImage() } catch (_: Throwable) {}
-        } else {
-            try { lockVideoSurfaceTexture?.updateTexImage() } catch (_: Throwable) {}
-        }
-
+        // Release previous player safely
+        val prevMp = activeMediaPlayer
+        activeMediaPlayer = null
         activeVideoSlot = chosenSlot
         isVideoPreparing = true
         videoPrepareStartedAtMs = SystemClock.uptimeMillis()
         videoResumedAtMs = videoPrepareStartedAtMs
         syncedVideoUptimeMs = 0L
 
-        try {
-            activeMediaPlayer = MediaPlayer().apply {
-                setDataSource(videoFile.absolutePath)
-                setSurface(targetSurface)
-                isLooping = true
-                setVolume(0f, 0f)
-                setOnVideoSizeChangedListener { _, vw, vh ->
+        // CRITICAL ONEPLUS / OXYGENOS FIX: Create & prepare MediaPlayer on Main Looper thread
+        // (GLThread has no Looper, which prevented OnPreparedListener from firing on OxygenOS/ColorOS!)
+        mainHandler.post {
+            if (prevMp != null) {
+                try { prevMp.stop() } catch (_: Throwable) {}
+                try { prevMp.release() } catch (_: Throwable) {}
+            }
+            if (!useVideoBg || activeVideoSlot != chosenSlot || !targetSurface.isValid) {
+                isVideoPreparing = false
+                return@post
+            }
+            try {
+                val mp = MediaPlayer()
+                FileInputStream(videoFile).use { fis ->
+                    mp.setDataSource(fis.fd)
+                }
+                mp.setSurface(targetSurface)
+                mp.isLooping = true
+                mp.setVolume(0f, 0f)
+                mp.setOnVideoSizeChangedListener { _, vw, vh ->
                     if (vw > 0 && vh > 0) {
                         if (chosenSlot == 1) { homeVideoW = vw; homeVideoH = vh }
                         else { lockVideoW = vw; lockVideoH = vh }
+                        onRequestAnotherFrame?.invoke()
                     }
                 }
-                setOnErrorListener { _, _, _ ->
+                mp.setOnErrorListener { _, _, _ ->
                     isVideoPreparing = false
                     videoNeedsRecover = true
                     onRequestAnotherFrame?.invoke()
                     true
                 }
-                setOnCompletionListener { mp ->
+                mp.setOnCompletionListener { player ->
                     try {
                         if (isSurfaceVisible && !isBatterySaverPaused) {
-                            mp.seekTo(0)
-                            mp.start()
+                            player.seekTo(0)
+                            player.start()
                         }
                     } catch (_: Throwable) {
                         videoNeedsRecover = true
                     }
                 }
-                setOnPreparedListener { mp ->
+                mp.setOnPreparedListener { player ->
                     isVideoPreparing = false
                     val now = SystemClock.uptimeMillis()
                     videoResumedAtMs = now
                     lastVideoFrameArrivalMs = now
+                    syncedVideoUptimeMs = 0L
                     try {
-                        if (isSurfaceVisible && !isBatterySaverPaused) mp.start()
+                        if (isSurfaceVisible && !isBatterySaverPaused) {
+                            player.start()
+                        }
                     } catch (_: Throwable) {
                         videoNeedsRecover = true
                     }
                     onRequestAnotherFrame?.invoke()
                 }
-                prepareAsync()
+                activeMediaPlayer = mp
+                mp.prepareAsync()
+            } catch (_: Throwable) {
+                isVideoPreparing = false
+                activeMediaPlayer = null
+                activeVideoSlot = -1
+                videoNeedsRecover = true
+                onRequestAnotherFrame?.invoke()
             }
-        } catch (_: Throwable) {
-            isVideoPreparing = false
-            activeMediaPlayer = null
-            activeVideoSlot = -1
-            useVideoBg = false
-            loadTextures()
         }
     }
 
@@ -701,14 +742,18 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
                 }
             }
 
-            // Always drain the active SurfaceTexture every frame so BufferQueue never stalls!
+            // Drain SurfaceTexture only when a new hardware video frame has arrived (zero stutter!)
             val useHomeSlot = activeVideoSlot == 1
             if (useHomeSlot) {
-                try { homeVideoSurfaceTexture?.updateTexImage() } catch (_: Throwable) {}
-                homeVideoFrameAvailable = false
+                if (homeVideoFrameAvailable) {
+                    try { homeVideoSurfaceTexture?.updateTexImage() } catch (_: Throwable) {}
+                    homeVideoFrameAvailable = false
+                }
             } else {
-                try { lockVideoSurfaceTexture?.updateTexImage() } catch (_: Throwable) {}
-                lockVideoFrameAvailable = false
+                if (lockVideoFrameAvailable) {
+                    try { lockVideoSurfaceTexture?.updateTexImage() } catch (_: Throwable) {}
+                    lockVideoFrameAvailable = false
+                }
             }
 
             val curTexId = if (useHomeSlot) homeVideoTexId else lockVideoTexId
@@ -783,15 +828,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uDepthEnabled"), if (liveDepthEffectEnabled) 1f else 0f)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(videoProgram, "uAntiShimmer"), if (antiShimmerEnabled) 1f else 0f)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-            // Device-Specific Video Refresh Rate / Battery-Saving FPS Cap (up to panel max Hz: 60/90/120/144Hz)
-            val maxHz = displayMaxFps.coerceIn(60, 240)
-            val fpsCap = videoTargetFps.coerceIn(15, maxHz)
-            if (isSurfaceVisible && !isBatterySaverPaused && fpsCap < maxHz - 2) {
-                val targetMs = 1000L / fpsCap
-                val elapsed = SystemClock.uptimeMillis() - nowMs
-                val sleepMs = (targetMs - elapsed).coerceIn(0L, 32L)
-                if (sleepMs > 1L) SystemClock.sleep(sleepMs)
-            }
+            // FPS pacing is handled lock-free inside SurfaceTexture.OnFrameAvailableListener (zero GL sleep!)
             return
         }
 
