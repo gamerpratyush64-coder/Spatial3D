@@ -318,17 +318,37 @@ object AppThemeConfig {
     fun calcScaledDim(baseDim: Int, minDim: Int, pct: Int): Int =
         align8((baseDim * (pct.coerceIn(35, 100) / 100f)).toInt()).coerceIn(minDim, baseDim)
 
-    fun getMaxPhotoDim(context: Context): Int =
-        if (isLowRamMode(context)) calcScaledDim(2400, 720, getResolutionScalePercent(context)) else 2400
+    fun getNativeScreenShortSide(context: Context): Int {
+        val dm = context.resources.displayMetrics
+        val shortPx = minOf(dm.widthPixels, dm.heightPixels)
+        return if (shortPx > 0) shortPx else 1080
+    }
 
-    fun getMaxCropOutDim(context: Context): Int =
-        if (isLowRamMode(context)) calcScaledDim(2200, 720, getResolutionScalePercent(context)) else 2200
+    fun getNativeScreenLongSide(context: Context): Int {
+        val dm = context.resources.displayMetrics
+        val longPx = maxOf(dm.widthPixels, dm.heightPixels)
+        return if (longPx > 0) longPx else 2400
+    }
 
-    fun getMaxTextureDim(context: Context): Int =
-        if (isLowRamMode(context)) calcScaledDim(2400, 720, getResolutionScalePercent(context)) else 2400
+    fun getMaxPhotoDim(context: Context): Int {
+        val nativeTarget = align8((getNativeScreenLongSide(context) * 1.15f).toInt()).coerceIn(2880, 3840)
+        return if (isLowRamMode(context)) calcScaledDim(2400, 720, getResolutionScalePercent(context)) else nativeTarget
+    }
 
-    fun getOverlayWidth(context: Context): Int =
-        if (isLowRamMode(context)) calcScaledDim(720, 320, getResolutionScalePercent(context)) else 720
+    fun getMaxCropOutDim(context: Context): Int {
+        val nativeTarget = align8((getNativeScreenLongSide(context) * 1.15f).toInt()).coerceIn(2880, 3840)
+        return if (isLowRamMode(context)) calcScaledDim(2200, 720, getResolutionScalePercent(context)) else nativeTarget
+    }
+
+    fun getMaxTextureDim(context: Context): Int {
+        val nativeTarget = align8((getNativeScreenLongSide(context) * 1.15f).toInt()).coerceIn(2880, 4096)
+        return if (isLowRamMode(context)) calcScaledDim(2400, 720, getResolutionScalePercent(context)) else nativeTarget
+    }
+
+    fun getOverlayWidth(context: Context): Int {
+        val nativeW = align8(getNativeScreenShortSide(context)).coerceIn(1080, 1440)
+        return if (isLowRamMode(context)) calcScaledDim(720, 320, getResolutionScalePercent(context)) else nativeW
+    }
 
     fun getMiganMaxRoi(context: Context): Int =
         if (isLowRamMode(context)) calcScaledDim(640, 256, getResolutionScalePercent(context)) else 640

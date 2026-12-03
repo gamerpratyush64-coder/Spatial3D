@@ -1128,7 +1128,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
     private fun updateOverlayTextures() {
         val lowRam = AppThemeConfig.isLowRamMode(context)
         val cw = AppThemeConfig.getOverlayWidth(context)
-        val ch = (cw / screenRatio).toInt().coerceIn(320, if (lowRam) (cw * 2.4f).toInt().coerceAtMost(1680) else 1680)
+        val ch = (cw / screenRatio).toInt().coerceIn(320, if (lowRam) (cw * 2.4f).toInt().coerceAtMost(1680) else (cw * 2.6f).toInt().coerceAtMost(3400))
         val lockTexts = CustomTextStore.load(context, if (useVideoBg) "live_lock" else "lock")
         val homeTexts = CustomTextStore.load(context, if (useVideoBg) "live_home" else "home")
 
