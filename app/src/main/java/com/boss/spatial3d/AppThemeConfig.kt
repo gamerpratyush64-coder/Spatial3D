@@ -304,9 +304,13 @@ object AppThemeConfig {
             .edit().putBoolean("low_ram_mode", enabled).apply()
     }
 
-    fun getResolutionScalePercent(context: Context): Int =
-        context.getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
-            .getInt("low_ram_res_scale_pct", 55).coerceIn(35, 100)
+    fun getResolutionScalePercent(context: Context): Int {
+        val prefs = context.getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
+        if (!prefs.contains("low_ram_res_scale_pct")) {
+            return if (isLowRamMode(context)) 55 else 100
+        }
+        return prefs.getInt("low_ram_res_scale_pct", if (isLowRamMode(context)) 55 else 100).coerceIn(35, 100)
+    }
 
     fun setResolutionScalePercent(context: Context, pct: Int) {
         context.getSharedPreferences("spatial_prefs", Context.MODE_PRIVATE)
@@ -330,24 +334,30 @@ object AppThemeConfig {
         return if (longPx > 0) longPx else 2400
     }
 
+    fun getNativeWallpaperBaseDim(context: Context): Int =
+        align8((getNativeScreenLongSide(context) * 1.10f).toInt()).coerceIn(2400, 3840)
+
+    fun getNativeOverlayBaseWidth(context: Context): Int =
+        align8(getNativeScreenShortSide(context)).coerceIn(720, 1440)
+
     fun getMaxPhotoDim(context: Context): Int {
-        val nativeTarget = align8((getNativeScreenLongSide(context) * 1.15f).toInt()).coerceIn(2880, 3840)
-        return if (isLowRamMode(context)) calcScaledDim(2400, 720, getResolutionScalePercent(context)) else nativeTarget
+        val base = if (isLowRamMode(context)) 2400 else getNativeWallpaperBaseDim(context)
+        return calcScaledDim(base, 720, getResolutionScalePercent(context))
     }
 
     fun getMaxCropOutDim(context: Context): Int {
-        val nativeTarget = align8((getNativeScreenLongSide(context) * 1.15f).toInt()).coerceIn(2880, 3840)
-        return if (isLowRamMode(context)) calcScaledDim(2200, 720, getResolutionScalePercent(context)) else nativeTarget
+        val base = if (isLowRamMode(context)) 2200 else getNativeWallpaperBaseDim(context)
+        return calcScaledDim(base, 720, getResolutionScalePercent(context))
     }
 
     fun getMaxTextureDim(context: Context): Int {
-        val nativeTarget = align8((getNativeScreenLongSide(context) * 1.15f).toInt()).coerceIn(2880, 4096)
-        return if (isLowRamMode(context)) calcScaledDim(2400, 720, getResolutionScalePercent(context)) else nativeTarget
+        val base = if (isLowRamMode(context)) 2400 else getNativeWallpaperBaseDim(context)
+        return calcScaledDim(base, 720, getResolutionScalePercent(context))
     }
 
     fun getOverlayWidth(context: Context): Int {
-        val nativeW = align8(getNativeScreenShortSide(context)).coerceIn(1080, 1440)
-        return if (isLowRamMode(context)) calcScaledDim(720, 320, getResolutionScalePercent(context)) else nativeW
+        val base = if (isLowRamMode(context)) 720 else getNativeOverlayBaseWidth(context)
+        return calcScaledDim(base, 360, getResolutionScalePercent(context))
     }
 
     fun getMiganMaxRoi(context: Context): Int =
@@ -359,13 +369,16 @@ object AppThemeConfig {
     fun getOnnxThreads(context: Context): Int =
         if (isLowRamMode(context) && getResolutionScalePercent(context) <= 75) 1 else 2
 
-    fun formatResolutionScaleSummary(pct: Int): String {
-        val tex = calcScaledDim(2400, 720, pct)
-        val ov = calcScaledDim(720, 320, pct)
-        val ai = calcScaledDim(640, 256, pct)
-        val colorFmt = if (pct <= 85) "16-bit RGB565" else "32-bit ARGB"
-        val threads = if (pct <= 75) "1-Thread AI" else "2-Thread AI"
-        return "Wallpaper: ${tex}px • Clock: ${ov}px • AI: ${ai}px\n$colorFmt • $threads"
+    fun formatResolutionScaleSummary(context: Context, pct: Int, lowRam: Boolean): String {
+        val sw = getNativeScreenShortSide(context)
+        val sh = getNativeScreenLongSide(context)
+        val texBase = if (lowRam) 2400 else getNativeWallpaperBaseDim(context)
+        val ovBase = if (lowRam) 720 else getNativeOverlayBaseWidth(context)
+        val tex = calcScaledDim(texBase, 720, pct)
+        val ov = calcScaledDim(ovBase, 360, pct)
+        val colorFmt = if (lowRam && pct <= 85) "16-bit RGB565" else "32-bit ARGB"
+        val tag = if (pct >= 100 && !lowRam) "Native Full" else if (lowRam) "Low-RAM" else "Scaled"
+        return "Display: ${sw}×${sh} ($tag)\nWallpaper: ${tex}px • Clock: ${ov}px • $colorFmt"
     }
 
     fun getPaletteIndex(context: Context): Int =

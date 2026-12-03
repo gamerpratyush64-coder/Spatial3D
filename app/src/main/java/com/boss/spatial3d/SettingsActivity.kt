@@ -107,7 +107,7 @@ class SettingsActivity : AppCompatActivity() {
         swSnappyGyro.isChecked = snappyGyro
         swLockOverlay.isChecked = lockOverlayEnabled
         swLowRam.isChecked = lowRamMode
-        cardResScale.visibility = if (lowRamMode) View.VISIBLE else View.GONE
+        cardResScale.visibility = View.VISIBLE
 
         swShimmer.setOnCheckedChangeListener { _, c -> antiShimmer = c }
         swLiteMask.setOnCheckedChangeListener { _, c -> liteMask = c }
@@ -116,17 +116,20 @@ class SettingsActivity : AppCompatActivity() {
         swLockOverlay.setOnCheckedChangeListener { _, c -> lockOverlayEnabled = c }
         swLowRam.setOnCheckedChangeListener { _, c ->
             lowRamMode = c
-            cardResScale.visibility = if (c) View.VISIBLE else View.GONE
+            lowRamScalePct = if (c) 55 else 100
+            seekResScale.progress = ((lowRamScalePct - 35) / 5).coerceIn(0, 13)
+            tvResScaleVal.text = "$lowRamScalePct%"
+            tvResSummary.text = AppThemeConfig.formatResolutionScaleSummary(this, lowRamScalePct, lowRamMode)
         }
 
         tvResScaleVal.text = "$lowRamScalePct%"
-        tvResSummary.text = AppThemeConfig.formatResolutionScaleSummary(lowRamScalePct)
+        tvResSummary.text = AppThemeConfig.formatResolutionScaleSummary(this@SettingsActivity, lowRamScalePct, lowRamMode)
         seekResScale.progress = ((lowRamScalePct - 35) / 5).coerceIn(0, 13)
         seekResScale.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                 lowRamScalePct = (35 + p * 5).coerceIn(35, 100)
                 tvResScaleVal.text = "$lowRamScalePct%"
-                tvResSummary.text = AppThemeConfig.formatResolutionScaleSummary(lowRamScalePct)
+                tvResSummary.text = AppThemeConfig.formatResolutionScaleSummary(this@SettingsActivity, lowRamScalePct, lowRamMode)
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
