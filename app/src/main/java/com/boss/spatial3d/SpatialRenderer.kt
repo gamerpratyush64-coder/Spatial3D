@@ -99,6 +99,8 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
     private var syncedVideoUptimeMs = 0L
     private val mainHandler = Handler(Looper.getMainLooper())
     @Volatile private var lastVideoRenderRequestMs = 0L
+    @Volatile private var videoSessionToken = 0L
+    @Volatile private var videoFramesRenderedCount = 0
 
     private val videoMaskTextures = IntArray(4) // 0=lockA, 1=lockB, 2=homeA, 3=homeB
     private var hasLockVideoMask = false
@@ -473,7 +475,7 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             if (!isSurfaceVisible || isBatterySaverPaused) return@OnFrameAvailableListener
             val maxHz = displayMaxFps.coerceIn(60, 240)
             val fpsCap = videoTargetFps.coerceIn(15, maxHz)
-            if (fpsCap < maxHz - 2) {
+            if (videoFramesRenderedCount >= 3 && fpsCap < maxHz - 2) {
                 val minIntervalMs = (1000L / fpsCap) - 2L
                 if (now - lastVideoRenderRequestMs < minIntervalMs) return@OnFrameAvailableListener
             }
@@ -596,27 +598,30 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
         // Release previous player safely
         val prevMp = activeMediaPlayer
         activeMediaPlayer = null
+        val myToken = ++videoSessionToken
         activeVideoSlot = chosenSlot
         isVideoPreparing = true
+        videoFramesRenderedCount = 0
         videoPrepareStartedAtMs = SystemClock.uptimeMillis()
         videoResumedAtMs = videoPrepareStartedAtMs
         syncedVideoUptimeMs = 0L
 
-        // CRITICAL ONEPLUS / OXYGENOS FIX: Create & prepare MediaPlayer on Main Looper thread
-        // (GLThread has no Looper, which prevented OnPreparedListener from firing on OxygenOS/ColorOS!)
+        // CRITICAL UNIVERSAL FIX: Create & prepare MediaPlayer on Main Looper thread with session token
         mainHandler.post {
             if (prevMp != null) {
                 try { prevMp.stop() } catch (_: Throwable) {}
                 try { prevMp.release() } catch (_: Throwable) {}
             }
-            if (!useVideoBg || activeVideoSlot != chosenSlot || !targetSurface.isValid) {
-                isVideoPreparing = false
+            if (myToken != videoSessionToken || !useVideoBg || activeVideoSlot != chosenSlot || !targetSurface.isValid) {
+                if (myToken == videoSessionToken) isVideoPreparing = false
                 return@post
             }
             try {
                 val mp = MediaPlayer()
-                FileInputStream(videoFile).use { fis ->
-                    mp.setDataSource(fis.fd)
+                try {
+                    FileInputStream(videoFile).use { fis -> mp.setDataSource(fis.fd) }
+                } catch (_: Throwable) {
+                    mp.setDataSource(videoFile.absolutePath)
                 }
                 mp.setSurface(targetSurface)
                 mp.isLooping = true
@@ -645,6 +650,10 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
                     }
                 }
                 mp.setOnPreparedListener { player ->
+                    if (myToken != videoSessionToken) {
+                        try { player.release() } catch (_: Throwable) {}
+                        return@setOnPreparedListener
+                    }
                     isVideoPreparing = false
                     val now = SystemClock.uptimeMillis()
                     videoResumedAtMs = now
@@ -713,21 +722,30 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             if (isSurfaceVisible && isBatterySaverPaused) {
                 try { if (activeMediaPlayer?.isPlaying == true) activeMediaPlayer?.pause() } catch (_: Throwable) {}
             } else if (isSurfaceVisible) {
-                if (isVideoPreparing && (nowMs - videoPrepareStartedAtMs) > 2500L) {
+                if (isVideoPreparing && (nowMs - videoPrepareStartedAtMs) > 3500L) {
                     isVideoPreparing = false
                     videoNeedsRecover = true
                 }
-                if (videoNeedsRecover || activeMediaPlayer == null || activeVideoSlot != desiredSlot) {
+                if (activeVideoSlot != desiredSlot && activeVideoSlot != -1) {
+                    videoNeedsRecover = false
+                    startSingleSlotVideoPlayer(desiredSlot)
+                } else if (!isVideoPreparing && (videoNeedsRecover || activeMediaPlayer == null)) {
                     videoNeedsRecover = false
                     startSingleSlotVideoPlayer(desiredSlot)
                 } else if (!isVideoPreparing) {
-                    val isPlayingNow = try { activeMediaPlayer?.isPlaying == true } catch (_: Throwable) { false }
-                    if (!isPlayingNow) {
-                        try {
-                            activeMediaPlayer?.start()
-                            videoResumedAtMs = nowMs
-                        } catch (_: Throwable) {
-                            startSingleSlotVideoPlayer(desiredSlot)
+                    val mp = activeMediaPlayer
+                    val isPlayingNow = try { mp?.isPlaying == true } catch (_: Throwable) { false }
+                    if (!isPlayingNow && mp != null) {
+                        videoResumedAtMs = nowMs
+                        mainHandler.post {
+                            try {
+                                if (activeMediaPlayer === mp && isSurfaceVisible && !isBatterySaverPaused && !mp.isPlaying) {
+                                    mp.start()
+                                }
+                            } catch (_: Throwable) {
+                                videoNeedsRecover = true
+                                onRequestAnotherFrame?.invoke()
+                            }
                         }
                     } else if (
                         preventVideoPause &&
@@ -746,12 +764,12 @@ class SpatialRenderer(private val context: Context) : GLSurfaceView.Renderer {
             val useHomeSlot = activeVideoSlot == 1
             if (useHomeSlot) {
                 if (homeVideoFrameAvailable) {
-                    try { homeVideoSurfaceTexture?.updateTexImage() } catch (_: Throwable) {}
+                    try { homeVideoSurfaceTexture?.updateTexImage(); videoFramesRenderedCount++ } catch (_: Throwable) {}
                     homeVideoFrameAvailable = false
                 }
             } else {
                 if (lockVideoFrameAvailable) {
-                    try { lockVideoSurfaceTexture?.updateTexImage() } catch (_: Throwable) {}
+                    try { lockVideoSurfaceTexture?.updateTexImage(); videoFramesRenderedCount++ } catch (_: Throwable) {}
                     lockVideoFrameAvailable = false
                 }
             }

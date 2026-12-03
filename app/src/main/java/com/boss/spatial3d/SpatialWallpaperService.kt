@@ -430,6 +430,13 @@ class SpatialWallpaperService : WallpaperService() {
                 glSurfaceView?.queueEvent {
                     renderer.resumeVideo()
                 }
+                if (useVideo) {
+                    mainHandler.postDelayed({
+                        if (isVisibleNow && renderer.useVideoBg) {
+                            glSurfaceView?.requestRender()
+                        }
+                    }, 350L)
+                }
                 glSurfaceView?.requestRender()
 
                 mainHandler.removeCallbacks(secondTickRunnable)
